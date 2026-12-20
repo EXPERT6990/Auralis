@@ -1,0 +1,3 @@
+Read AGENTS.md, docs/ARCHITECTURE.md, and docs/STATUS.md before making any changes or stating project status.
+Do not invent paths, Gradle tasks, or APIs — verify against the live repo.
+Update docs/STATUS.md (and docs/ARCHITECTURE.md if contracts/files change) after meaningful work.

@@ -1,0 +1,21 @@
+# Rust
+visualizer-core/target/
+androidApp/src/main/jniLibs/**/*.so
+
+# Gradle / Kotlin / Android
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+*.keystore
+*.jks
+*.apk
+*.aab
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+*~

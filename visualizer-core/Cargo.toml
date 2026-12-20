@@ -1,0 +1,33 @@
+[package]
+name = "auralis-visualizer-core"
+version = "0.1.0"
+edition = "2024"
+description = "Cross-platform wgpu (WGSL) GPU visualizer engine for Auralis"
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "auralis_visualizer_core"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[features]
+default = ["preview"]
+preview = ["dep:winit"]
+
+[[bin]]
+name = "auralis-preview"
+path = "src/bin/preview.rs"
+required-features = ["preview"]
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "1"
+rustfft = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wgpu = "31"
+winit = { version = "0.30", optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.4"
+ndk-sys = "0.6"
+raw-window-handle = "0.6"
