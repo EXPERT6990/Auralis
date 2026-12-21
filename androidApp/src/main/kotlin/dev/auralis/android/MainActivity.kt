@@ -1,42 +1,100 @@
 package dev.auralis.android
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import dev.auralis.android.audio.AudioPlaybackCaptureService
 import dev.auralis.android.media.AndroidMediaSessionBridge
+import dev.auralis.android.overlay.FluidEdgeOverlayService
+import dev.auralis.android.overlay.FluidEdgeOverlayState
 import dev.auralis.core.model.NcsParams
 import dev.auralis.ui.AuralisApp
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     private var hasNotificationAccess by mutableStateOf(false)
+    private var captureRunning by mutableStateOf(false)
+    private var overlayRunning by mutableStateOf(false)
+    private var gpuStatus by mutableStateOf("Initializing GPU...")
+    private var audioStatusText by mutableStateOf(AudioPlaybackCaptureService.lastStatus)
     private var nativeHandle: Long = 0L
     private var latestParams: NcsParams = NcsParams.fluidEdge()
+    private var latestIsPlaying: Boolean = false
+
+    private val requestAudioCapturePermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            launchMediaProjectionPrompt()
+        } else {
+            audioStatusText = "Permission denied (Android requires RECORD_AUDIO flag for internal playback capture)."
+        }
+    }
+
+    private val projectionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val serviceIntent = Intent(this, AudioPlaybackCaptureService::class.java).apply {
+                putExtra(AudioPlaybackCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(AudioPlaybackCaptureService.EXTRA_RESULT_DATA, result.data)
+            }
+            ContextCompat.startForegroundService(this, serviceIntent)
+            captureRunning = true
+            audioStatusText = "Starting internal playback capture (no mic)..."
+        } else {
+            audioStatusText = "Playback capture cancelled."
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableImmersiveFullscreen()
+
         AndroidMediaSessionBridge.attachContext(applicationContext)
-        refreshAccessAndStart()
+        refreshState()
 
         val coreVersion = NativeVisualizerBridge.coreVersion()
-        val nativeLabel = if (coreVersion != null) {
-            "Native wgpu core v$coreVersion"
-        } else {
-            "Native core not loaded"
-        }
+        val versionPrefix = if (coreVersion != null) "wgpu v$coreVersion" else "Native core missing"
 
         setContent {
+            // Poll native GPU backend status & capture status lightly so Settings always reflects truth.
+            LaunchedEffect(Unit) {
+                while (true) {
+                    captureRunning = AudioPlaybackCaptureService.isRunning
+                    overlayRunning = FluidEdgeOverlayState.isRunning
+                    audioStatusText = AudioPlaybackCaptureService.lastStatus
+                    if (nativeHandle != 0L) {
+                        gpuStatus = NativeVisualizerBridge.rendererStatus(nativeHandle)
+                    }
+                    delay(750L)
+                }
+            }
+
             AuralisApp(
                 initialParams = latestParams,
                 mediaBridge = AndroidMediaSessionBridge,
-                nativeStatus = nativeLabel,
+                nativeStatus = "$versionPrefix • $gpuStatus",
                 bannerMessage = if (!hasNotificationAccess) {
                     "Grant Notification Access for live song sync"
                 } else {
@@ -44,8 +102,32 @@ class MainActivity : ComponentActivity() {
                 },
                 bannerActionLabel = "Enable",
                 onBannerAction = ::openNotificationAccessSettings,
+                audioStatus = "$audioStatusText\nInternal playback only — microphone is never used.",
+                audioActionLabel = if (captureRunning) "Stop Audio Capture" else "Enable Internal Audio Capture",
+                onAudioAction = {
+                    if (AudioPlaybackCaptureService.isRunning) {
+                        stopAudioCapture()
+                    } else {
+                        beginAudioCaptureFlow()
+                    }
+                },
+                onPlayingChanged = { playing ->
+                    latestIsPlaying = playing
+                    FluidEdgeOverlayState.isPlaying = playing
+                    NativeVisualizerBridge.setPlaying(nativeHandle, playing)
+                },
+                overlayEnabled = overlayRunning,
+                overlayStatus = if (!Settings.canDrawOverlays(this)) {
+                    "Requires Display over other apps permission."
+                } else if (overlayRunning) {
+                    "Running over other apps (click-through)."
+                } else {
+                    "Shows Fluid Edge glow even when Auralis is closed."
+                },
+                onToggleOverlay = ::toggleFluidEdgeOverlay,
                 onParamsChanged = { next ->
                     latestParams = next
+                    FluidEdgeOverlayState.updateColor(next.color, next.glowIntensity)
                     NativeVisualizerBridge.updateParams(nativeHandle, next)
                 },
                 visualizerSlot = { modifier ->
@@ -64,6 +146,7 @@ class MainActivity : ComponentActivity() {
                                         nativeHandle = handle
                                         if (handle != 0L) {
                                             NativeVisualizerBridge.updateParams(handle, latestParams)
+                                            NativeVisualizerBridge.setPlaying(handle, latestIsPlaying)
                                         }
                                     }
 
@@ -90,13 +173,45 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        refreshAccessAndStart()
+        enableImmersiveFullscreen()
+        refreshState()
     }
 
     override fun onDestroy() {
         stopNativeSurface()
         AndroidMediaSessionBridge.stop()
         super.onDestroy()
+    }
+
+    private fun beginAudioCaptureFlow() {
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchMediaProjectionPrompt()
+        } else {
+            requestAudioCapturePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun launchMediaProjectionPrompt() {
+        val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        projectionLauncher.launch(mgr.createScreenCaptureIntent())
+    }
+
+    private fun stopAudioCapture() {
+        val stopIntent = Intent(this, AudioPlaybackCaptureService::class.java).apply {
+            action = AudioPlaybackCaptureService.ACTION_STOP
+        }
+        startService(stopIntent)
+        captureRunning = false
+    }
+
+    private fun enableImmersiveFullscreen() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
     private fun stopNativeSurface() {
@@ -107,15 +222,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun refreshAccessAndStart() {
+    private fun refreshState() {
         hasNotificationAccess = AndroidMediaSessionBridge.hasAccess(this)
         if (hasNotificationAccess) {
             AndroidMediaSessionBridge.start()
         }
+        captureRunning = AudioPlaybackCaptureService.isRunning
+        overlayRunning = FluidEdgeOverlayState.isRunning
+        FluidEdgeOverlayState.updateColor(latestParams.color, latestParams.glowIntensity)
+    }
+
+    private fun toggleFluidEdgeOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName"),
+            )
+            startActivity(intent)
+            return
+        }
+        if (FluidEdgeOverlayState.isRunning) {
+            val stopIntent = Intent(this, FluidEdgeOverlayService::class.java).apply {
+                action = FluidEdgeOverlayService.ACTION_STOP
+            }
+            startService(stopIntent)
+            overlayRunning = false
+        } else {
+            FluidEdgeOverlayState.updateColor(latestParams.color, latestParams.glowIntensity)
+            FluidEdgeOverlayState.isPlaying = latestIsPlaying
+            ContextCompat.startForegroundService(this, Intent(this, FluidEdgeOverlayService::class.java))
+            overlayRunning = true
+        }
     }
 
     private fun openNotificationAccessSettings() {
-        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-        startActivity(intent)
+        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }
 }

@@ -74,6 +74,8 @@ data class NcsParams(
     val displace: List<Float> = listOf(0.22f, 0.19f, 0.22f),
     val flow: List<Float> = listOf(0.0f, 0.18f, 0.0f, 0.14f),
     @SerialName("max_fps") val maxFps: Int = 60,
+    /** 0 = NCS Sphere, 1 = Fluid Edge, 2 = Sphere + Fluid Edge. */
+    @SerialName("visualizer_style") val visualizerStyle: Int = 2,
 ) {
     companion object {
         fun fluidEdge(): NcsParams = NcsParams()
@@ -108,6 +110,7 @@ data class NcsParams(
             radialDisplacement = false,
             displace = listOf(0.26f, 0.22f, 0.25f),
             flow = listOf(0.0f, 0.14f, 0.0f, 0.12f),
+            visualizerStyle = 0,
         )
 
         fun ultraSphere(): NcsParams = NcsParams(

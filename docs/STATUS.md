@@ -8,7 +8,8 @@ Update this file at the end of every meaningful milestone so future sessions nev
 - **Rust `wgpu` engine (`visualizer-core/`):**
   - WGSL `NcsPipeline` (`shaders/ncs.wgsl`): atomic `u32` storage buffer, C² quintic 3D Perlin FBM, spherical hollow-out with `feather`, resolution-relative scaling, sub-pixel scatter, radial glow.
   - Presets (`Fluid Edge` default, `Classic Blue`, `Ultra Sphere`) with `snake_case` JSON save/load & hot-reload (`--preset <path>`).
-  - Live `max_fps` frame pacing (default `60`, selectable `30 / 60 / 90 / 120 / 144` or `0` uncapped).
+  - Live `max_fps` frame pacing (default `60`, selectable `30 / 60 / 90 / 120 / 144` or `0` uncapped) and live `visualizer_style` switching (`0` = NCS Sphere, `1` = Fluid Edge, `2` = Sphere + Fluid Edge; skips particle scatter in Fluid Edge-only mode).
+  - Desktop C ABI includes `auralis_offscreen_get_energy` for syncing the transparent Fluid Edge overlay.
   - Linux audio loopback (`parec -d @DEFAULT_MONITOR@`) + `rustfft` 2048-pt Hann FFT (64 log-spaced bins + bass/mid/treble/energy), graceful fallback to demo pulse.
   - Android `ANativeWindow` surface renderer (`android_surface.rs`) + 6 exported JNI entry points (`ffi.rs`).
   - Unit tests passing (`3/3`).
@@ -20,31 +21,47 @@ Update this file at the end of every meaningful milestone so future sessions nev
   - OS-agnostic `httpGetText()` & `monotonicTimeMs()` actuals (JVM + Android).
   - Unit tests passing (`:core:jvmTest`).
 - **Shared Compose UI (`composeApp/`):**
-  - Responsive layout (`BoxWithConstraints`): side-by-side on desktop, stacked (`visualizerSlot` → lyrics → controls) on portrait Android.
-  - LyricsPulse-inspired frosted glass active word-by-word pill, dimmed surrounding lines, centered Instrumental card, ambient Fluid-Edge border glow.
-  - Live presets, Max FPS selector, Density/Glow/Radius/Feather/Audio Reaction sliders, Grid/ColorTrack toggles, sync offset nudge, click-line-to-sync.
+  - Fullscreen unified single-screen stage: live visualizer fills background with synced word-by-word lyrics floating on top (`DisplayMode`: `Lyrics + Visualizer`, `Lyrics Only`, `Visualizer Only`).
+  - Auto-hiding top-right Settings icon: invisible until user taps the top-right corner (`96.dp` hotspot), auto-fades after 3.5 s of inactivity.
+  - Categorized tabbed Settings overlay (`Display`, `Visualizer`, `Lyrics`, `Audio`).
+  - Click any lyric line OR individual word (inside `FlowRow` active pill) to seek real playback via `MediaSessionBridge.seekTo()`.
+  - LyricsPulse/SimpMusic-inspired **Liquid Crystal** active word-by-word pill (layered frosted glass, specular rim border, animated lift/scale on active word), **auto-scrolling vertically centered active line** (`contentPadding` + `animateScrollToItem(activeLineIdx, 0)`), configurable **inactive line blur slider** (`0..14 dp`), dimmed surrounding lines, centered Instrumental card.
 - **Desktop (`desktopApp/`):**
-  - `LinuxMprisMediaBridge` (`gdbus` MPRIS2, including stuck-`Position` fix verified against SimpMusic).
-  - `DesktopVisualizerHost` launching `auralis-preview --preset` with live JSON hot-reload.
+  - **Single-screen parity with Android**: `DesktopNativeVisualizer` embeds the live Rust `wgpu` NCS sphere directly behind the lyrics via JNA (`offscreen.rs` → `ImageBitmap`), respecting `max_fps` and staying calm when paused.
+  - Matching LyricsPulse window icon (`AuralisIcon.kt`).
+  - `LinuxMprisMediaBridge` (`gdbus` MPRIS2, including stuck-`Position` fix verified against SimpMusic + `SetPosition` seek support).
+  - `DesktopPresetStore` persists `~/.config/auralis/preset.json` (shared with standalone `auralis-preview`).
 - **Android (`androidApp/`):**
-  - Notification Access permission banner (`ACTION_NOTIFICATION_LISTENER_SETTINGS`) + auto-start on resume.
-  - `AndroidMediaSessionBridge` verified on real Android device (accurate mid-song word-by-word lyrics).
-  - Bundled `arm64-v8a` `libauralis_visualizer_core.so` (`7.9 MB` release) + live `SurfaceView` wired via JNI into `AuralisApp`.
+  - Immersive edge-to-edge fullscreen (`WindowInsetsControllerCompat`).
+  - Adaptive launcher icon copied from LyricsPulse (`ic_launcher*`).
+  - `FluidEdgeOverlayService` uses `specialUse` FGS type (required on `targetSdk 35`).
+  - **Confirmed working on real device:** Internal playback audio capture via `AudioPlaybackCaptureService` (`MediaProjection` + `AudioPlaybackCaptureConfiguration`, **never the microphone**), streaming raw mono PCM directly into Rust `rustfft` via `nativePushPcm`.
+  - `AndroidSurfaceRenderer` tries Vulkan first with automatic GLES fallback and surfaces real backend/error status (`nativeRendererStatus`) inside Settings → Display.
+  - `AndroidMediaSessionBridge` with `transportControls.seekTo()` for tap-lyric-to-seek.
+  - Bundled `arm64-v8a` `libauralis_visualizer_core.so` (9 JNI symbols) + fullscreen `SurfaceView` wired via `visualizerSlot`.
   - `:androidApp:assembleDebug` builds cleanly (`androidApp/build/outputs/apk/debug/androidApp-debug.apk`).
 
-## Not Yet Implemented (Next Steps)
+## Not Yet Implemented (Alpha → Beta Plan List)
 
-1. **Android real audio capture → JNI:** Wire `android.media.audiofx.Visualizer` (and optional `AudioPlaybackCapture`) into `NativeVisualizerBridge.updateAudio()` so Android reacts to real playback instead of the demo pulse.
-2. **Verify Android `SurfaceView` rendering on device:** User has confirmed lyrics + JNI load; confirm live `wgpu` sphere rendering/FPS/lifecycle on real phone (Vulkan vs GLES fallback, pause/resume, rotation).
-3. **Tap lyric line/word to seek real playback:** Wire `MediaController.transportControls.seekTo()` on Android and MPRIS `SetPosition` (plus Windows SMTC seek) on Desktop.
-4. **Unified single-screen stage & immersive fullscreen:** One screen combining visualizer + lyrics, hiding all settings by default and dynamically revealing a corner settings button on tap/hover.
-5. **Windows backends:** WASAPI loopback in `visualizer-core/src/audio_capture.rs` and SMTC `MediaSessionBridge` in `desktopApp/`.
-6. **Transparent overlay / AOD / lock-screen modes:** Wayland layer-shell / X11 / Windows layered click-through window; Android overlay, AOD, and lock-screen services (porting proven parts from `LyricsPulse`).
-7. **In-window Desktop `wgpu` embedding** (replacing spawned `auralis-preview` process when desired).
-8. **NCS shader & preset polish pass:** Side-by-side tuning against `OUTPUTS/NCS_GLAVA.png`, `WayVes`, and `OUTPUTS/Screencast_20261220_161205.webm`; true transparent compositing; color pickers; expanded lyrics/visualizer styles, fonts, particle/mode options; named preset import/export UI.
-9. **On-disk lyrics cache, album art tinting, playback controls** (play/pause/skip).
-10. **Packaging & extra Android ABIs:** Optional `x86_64` / `armeabi-v7a` builds, release signing, AppImage/DEB, MSI/EXE.
-11. **Long-term (Phase 5):** Music-reactive Navier-Stokes `FluidPipeline` (`visualizer-core/src/pipelines/fluid.rs`).
+### Alpha Wrap-Up Wins
+1. **Initialize `git` & tag `v0.1.0-alpha`** — lock in a clean baseline commit before larger refactors.
+2. **Persist all UI settings on both platforms** — save `displayMode`, `inactiveBlurDp`, `overlayEnabled`, and `NcsParams` on Android (`SharedPreferences`/files dir) as well as Desktop (`~/.config/auralis/`).
+3. **Wire live resize on Desktop's embedded visualizer** — hook `DesktopNativeVisualizer.resize()` to window/layout size changes.
+4. **Pause GPU rendering in `Lyrics Only` mode** — skip frames when hidden to save battery/GPU on both Android and Desktop.
+5. **Clear minor deprecation warnings** — `SliderState` overload in `AuralisApp.kt` and `compose.desktop.currentOs` in `desktopApp/build.gradle.kts`.
+
+### Beta Features
+6. **On-disk lyrics cache** — instant load & offline replay without re-fetching BetterLyrics / SimpMusic / LRCLIB.
+7. **NCS shader & preset polish pass** — side-by-side tuning against `OUTPUTS/NCS_GLAVA.png`, `WayVes`, and `OUTPUTS/Screencast_20261220_161205.webm`; true transparent compositing; flow/displacement/octave/blend sliders; named preset save/load/import/export.
+8. **More Lyrics customization** — font size slider, scrim opacity slider, selectable styles (*Liquid Crystal*, *Minimal Glow*, *Classic*), and album-art ambient tinting.
+9. **Compact playback controls HUD** — play/pause/prev/next inside the auto-hiding overlay HUD.
+10. **Windows backends** — WASAPI loopback in `visualizer-core/src/audio_capture.rs` and SMTC `MediaSessionBridge` in `desktopApp/`.
+11. **AOD / Lock-screen & Wayland layer-shell click-through** — port proven Android AOD/DreamService from `LyricsPulse`, add native Wayland layer-shell / X11 click-through on Linux, and `WS_EX_TRANSPARENT` layered window on Windows.
+12. **Edge-case hardening** — test Android rotation + background/foreground while `AudioPlaybackCaptureService` runs; rapid track switching across Spotify / YouTube Music / SimpMusic.
+
+### Long-Term / v1.0+
+13. **Music-reactive Navier-Stokes `FluidPipeline`** (`visualizer-core/src/pipelines/fluid.rs`).
+14. **Packaging & CI** — signed Android release APK/AAB (+ optional `armeabi-v7a` / `x86_64`), Linux AppImage/DEB, Windows MSI/EXE, and GitHub Actions checks.
 
 ## Known Minor Warnings / Notes
 

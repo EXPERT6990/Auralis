@@ -33,8 +33,10 @@ Read this file **first** in every new conversation, together with:
 8. **No stray root scaffolding.**
    - Never add `package.json`, `vite.config.ts`, `src/`, or duplicate wrapper folders in the repo root.
 9. **Verify `wgpu 31` / `jni-sys 0.4` APIs before writing them.**
-   - `wgpu 31`: `queue.present(output)`, `PowerPreference::default()`, `SurfaceColorSpace::default()`, `apply_limit_buckets: false`, `default_queue: QueueDescriptor::default()`.
-   - `jni-sys 0.4`: JNI functions are nested under `(**env).v1_1.*` (e.g. `NewStringUTF`, `GetStringUTFChars`).
+   - `wgpu 31`: `queue.present(output)`, `PowerPreference::default()`, `SurfaceColorSpace::default()`, `apply_limit_buckets: false`, `default_queue: QueueDescriptor::default()`, `PollType::Wait { submission_index: None, timeout: None }`.
+   - `jni-sys 0.4`: JNI functions are nested under `(**env).v1_1.*` (e.g. `NewStringUTF`, `GetStringUTFChars`); `jboolean` is `bool` (not `u8`).
+10. **Feature parity rule (Android & Desktop).**
+    - Any new feature (unless explicitly scoped to one platform by the user) must be implemented for **both** Android and Desktop. Both share the same single-screen fullscreen UI inside `AuralisApp`.
 
 ## Verified Build & Verify Commands
 

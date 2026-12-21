@@ -14,5 +14,7 @@ class VisualizerParamsTest {
         assertTrue(encoded.contains("\"sphere_radius_ratio\""), "missing sphere_radius_ratio")
         assertTrue(encoded.contains("\"glow_intensity\""), "missing glow_intensity")
         assertTrue(encoded.contains("\"radial_displacement\""), "missing radial_displacement")
+        assertTrue(encoded.contains("\"visualizer_style\""), "missing visualizer_style")
+        assertTrue(encoded.contains("\"max_fps\""), "missing max_fps")
     }
 }

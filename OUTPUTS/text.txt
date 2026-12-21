@@ -1,0 +1,75 @@
+.java.lang.RuntimeException: Unable to
+start service dev,aur alis,android.overlay
+.FluidEdgeOverlay5ervice@2894f50 uith Intent
+{xflg=QxA cmp=dev,auralis.android/overlay.Flu
+idEdgeOverlayService 3: android.app.MissingFo
+regroundseruiceTypeException: 5tarting F05
+uithout a type callerhpp=Frocesshecordf3ecf2d
+6497:dev.auralis.android/'uga531} target5DK=35
+at
+android.app.hctivityThreadhandle5ervicenrgsCActi
+vityThread..java:59733
+at android.app.HetivityThread,-字
+$Nest$mhandleServicehrgsCHctivityThread.java:g)
+at
+android.app.fctivityThread$H.handleMessagechctivi
+tyThread.java:29273
+at
+android.os.Handler.dispatchMessageCHandler.java:
+1143
+at android.os.Looper.loopOnceCLooper.java:274
+at android.os.Looper.loopCLooper..java:369)
+at
+android.app.hictivityThread.mainCHctivityThread.jav
+a:100903
+at .javalang.reflect.Method.inuokeCNative Method)
+com.android.internal.os.RuntimeInitsMethodhndhrgs
+Caller.runchuntimeInit..java:6163
+at
+com.android.internal.os.ZygoteInit.mainCZygoteInit.j
+ava:11373
+Caused by: android.app.MissingForeground
+ServiceTypeException: 5tarting FO5 without
+a type callerfpp=FrocessRecordf3ecf2d
+6497:dev.auralis.android/uga531} target5DK=35
+at
+android.app.MissingForegroundServiceTypeExcepti
+on=1.createFromParcelCMissingForegroundServic
+eTypeException..java:533
+at
+android.app.MissingForegroundServiceTypeExcepti
+on*1.createFromParcelCMissingForegroundservic
+eTypeException.java:493
+at
+android.os.Farcel.readFarcelableInternalCFarcel.
+java:52363
+at
+android.os.Parcel.readFarcelableCFarcel..java:521
+83
+at
+android.os.FarcelcreateExceptionOrNullCFarcel..ja
+V3:33563
+at
+android.os.Parcel.createExceptionCParcel.java:33
+453
+at
+android.os.Farcel.readExceptioncFarcel..java:3328
+at
+android.os.FarcelreadExceptionCParcel.java:3270
+at
+android.app.InctivityManager$Stub$Froxy.setSeryi
+ceForegroundCIHctivityManager..java:78093
+at
+android.app.Service.startForegroundcService.jav
+a:7763
+at
+dev,aur alis,android.overlay.FluidEdgeOverlaySerui
+ce.startForegroundNotificationCFluidEdgeOverlayS
+ervice.kt:993
+at
+dev,auralis.android.overlay.FluidEdgeOverlaySerui
+ce.on5tartCommandCFluidEdgeOverlayService.kt:633
+at
+android.app.hctivityThread.handleservicefrgsChcti
+vityThread..jaya:59553
+.. 9 more

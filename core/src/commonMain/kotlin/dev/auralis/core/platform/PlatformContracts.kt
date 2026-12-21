@@ -15,6 +15,7 @@ interface MediaSessionBridge {
     val currentTrack: StateFlow<TrackInfo?>
     fun start()
     fun stop()
+    fun seekTo(positionMs: Long) {}
 }
 
 /**

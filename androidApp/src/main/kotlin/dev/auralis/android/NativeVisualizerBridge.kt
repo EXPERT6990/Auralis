@@ -11,6 +11,12 @@ import kotlinx.serialization.json.Json
 object NativeVisualizerBridge {
     private val json = Json { encodeDefaults = true }
 
+    @Volatile
+    var activeHandle: Long = 0L
+
+    @Volatile
+    var isPlaybackActive: Boolean = false
+
     private val loaded: Boolean = runCatching {
         System.loadLibrary("auralis_visualizer_core")
         true
@@ -25,7 +31,9 @@ object NativeVisualizerBridge {
     }
 
     fun startSurface(surface: Surface, width: Int, height: Int): Long = if (loaded) {
-        runCatching { nativeStartSurface(surface, width, height) }.getOrDefault(0L)
+        val handle = runCatching { nativeStartSurface(surface, width, height) }.getOrDefault(0L)
+        activeHandle = handle
+        handle
     } else {
         0L
     }
@@ -43,13 +51,27 @@ object NativeVisualizerBridge {
         }
     }
 
-    fun updateAudio(handle: Long, spectrum: FloatArray, bass: Float, mid: Float, treble: Float, energy: Float) {
-        if (loaded && handle != 0L) {
-            nativeUpdateAudio(handle, spectrum, bass, mid, treble, energy)
+    fun pushPcm(handle: Long, pcm: ShortArray, count: Int) {
+        if (loaded && handle != 0L && count > 0) {
+            nativePushPcm(handle, pcm, count)
         }
     }
 
+    fun setPlaying(handle: Long, isPlaying: Boolean) {
+        isPlaybackActive = isPlaying
+        if (loaded && handle != 0L) {
+            nativeSetPlaying(handle, isPlaying)
+        }
+    }
+
+    fun rendererStatus(handle: Long): String = if (loaded && handle != 0L) {
+        runCatching { nativeRendererStatus(handle) }.getOrDefault("Status error")
+    } else {
+        "Surface inactive"
+    }
+
     fun stopSurface(handle: Long) {
+        if (activeHandle == handle) activeHandle = 0L
         if (loaded && handle != 0L) {
             nativeStopSurface(handle)
         }
@@ -59,13 +81,8 @@ object NativeVisualizerBridge {
     private external fun nativeStartSurface(surface: Surface, width: Int, height: Int): Long
     private external fun nativeResizeSurface(handle: Long, width: Int, height: Int)
     private external fun nativeUpdateParamsJson(handle: Long, json: String)
-    private external fun nativeUpdateAudio(
-        handle: Long,
-        spectrum: FloatArray,
-        bass: Float,
-        mid: Float,
-        treble: Float,
-        energy: Float,
-    )
+    private external fun nativePushPcm(handle: Long, pcm: ShortArray, count: Int)
+    private external fun nativeSetPlaying(handle: Long, isPlaying: Boolean)
+    private external fun nativeRendererStatus(handle: Long): String
     private external fun nativeStopSurface(handle: Long)
 }

@@ -80,6 +80,18 @@ object AndroidMediaSessionBridge : MediaSessionBridge {
         activeController = null
     }
 
+    override fun seekTo(positionMs: Long) {
+        val targetMs = positionMs.coerceAtLeast(0L)
+        val controller = activeController ?: return
+        val _ignored = runCatching {
+            controller.transportControls.seekTo(targetMs)
+        }
+        _currentTrack.value = _currentTrack.value?.copy(
+            positionMs = targetMs,
+            updatedAtMs = SystemClock.elapsedRealtime(),
+        )
+    }
+
     private fun attachBest(controllers: List<MediaController>) {
         val best = controllers.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PLAYING

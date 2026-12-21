@@ -14,7 +14,7 @@ struct Uniforms {
     displace: vec4<f32>,        // xyz: displacement ratios
     flow: vec4<f32>,            // xyz: flow speed, w: evolution speed
     counts: vec4<u32>,          // x: grid_side, y: grid_type, z: complexity, w: glow_blend_mode
-    flags: vec4<u32>,           // x: color_tracking
+    flags: vec4<u32>,           // x: color_tracking, y: visualizer_style (0=sphere, 1=edge, 2=both)
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -110,6 +110,10 @@ fn cs_clear(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @compute @workgroup_size(16, 16)
 fn cs_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
+    // Skip particle scatter entirely in Fluid Edge-only mode for minimum GPU/battery cost.
+    if (u.flags.y == 1u) {
+        return;
+    }
     let side = u.counts.x;
     if (gid.x >= side || gid.y >= side) {
         return;
@@ -271,53 +275,76 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let px = i32(floor(in.pos.x));
     let py = i32(floor(in.pos.y));
     let min_dim = min(u.resolution.x, u.resolution.y);
-
-    // Core resolved particle intensity with caustic cyan-white highlight on dense folds.
-    let center_d = read_depth_norm(px, py);
-    let core_i = resolve_depth(center_d);
+    let style = u.flags.y;
     let base_col = track_color(u.color.rgb, u.audio_misc.z, in.uv);
-    let hot_tint = vec3<f32>(0.25, 0.82, 1.0);
-    let caustic_t = smoothstep(0.65, 2.8, core_i);
-    let core_rgb = mix(base_col, hot_tint, caustic_t * 0.72) * core_i;
-    let core_alpha = clamp(core_i, 0.0, 1.0);
+    let g_col = track_color(u.glow_color.rgb, u.audio_misc.z, in.uv);
 
-    // Smooth radial glow pass scaled relative to min_dim.
-    let glow_radius = max(1.0, u.glow_cfg.x * min_dim);
-    let dirs = max(6u, min(u32(u.glow_cfg.y), 24u));
-    let qual = max(1u, min(u32(u.glow_cfg.z), 8u));
-    var glow_acc = 0.0;
-    var samples = 0.0;
+    var rgb = vec3<f32>(0.0);
 
-    for (var d = 0u; d < dirs; d = d + 1u) {
-        let ang = (f32(d) / f32(dirs)) * TWO_PI;
-        let dir_v = vec2<f32>(cos(ang), sin(ang));
-        for (var q = 1u; q <= qual; q = q + 1u) {
-            let step_t = f32(q) / f32(qual);
-            let off = dir_v * (glow_radius * step_t);
-            let sd = read_depth_norm(px + i32(round(off.x)), py + i32(round(off.y)));
-            let si = clamp(resolve_depth(sd), 0.0, 2.2);
-            let w_dist = 1.0 - step_t * 0.45;
-            glow_acc += si * w_dist;
-            samples += 1.0;
+    // NCS Particle Sphere pass (style 0 = Sphere, 2 = Sphere + Fluid Edge)
+    if (style != 1u) {
+        let center_d = read_depth_norm(px, py);
+        let core_i = resolve_depth(center_d);
+        let hot_tint = mix(base_col, vec3<f32>(1.0), 0.55);
+        let caustic_t = smoothstep(0.65, 2.8, core_i);
+        let core_rgb = mix(base_col, hot_tint, caustic_t * 0.68) * core_i;
+        let core_alpha = clamp(core_i, 0.0, 1.0);
+
+        let glow_radius = max(1.0, u.glow_cfg.x * min_dim);
+        let dirs = max(6u, min(u32(u.glow_cfg.y), 24u));
+        let qual = max(1u, min(u32(u.glow_cfg.z), 8u));
+        var glow_acc = 0.0;
+        var samples = 0.0;
+
+        for (var d = 0u; d < dirs; d = d + 1u) {
+            let ang = (f32(d) / f32(dirs)) * TWO_PI;
+            let dir_v = vec2<f32>(cos(ang), sin(ang));
+            for (var q = 1u; q <= qual; q = q + 1u) {
+                let step_t = f32(q) / f32(qual);
+                let off = dir_v * (glow_radius * step_t);
+                let sd = read_depth_norm(px + i32(round(off.x)), py + i32(round(off.y)));
+                let si = clamp(resolve_depth(sd), 0.0, 2.2);
+                let w_dist = 1.0 - step_t * 0.45;
+                glow_acc += si * w_dist;
+                samples += 1.0;
+            }
+        }
+
+        let glow_norm = glow_acc / max(samples, 1.0);
+        let glow_rgb = g_col * (glow_norm * (u.glow_color.w + u.glow_extra.x) * 1.45);
+
+        if (u.counts.w == 1u) {
+            rgb = core_rgb + glow_rgb;
+        } else {
+            rgb = mix(glow_rgb, core_rgb, core_alpha);
+        }
+
+        let lum = length(rgb);
+        if (lum > 0.0001) {
+            let lift = u.glow_cfg.w + (1.0 - u.glow_cfg.w) * (1.0 - exp(-lum * 1.15));
+            rgb *= (0.72 + lift * 0.55);
         }
     }
 
-    let glow_norm = glow_acc / max(samples, 1.0);
-    let g_col = track_color(u.glow_color.rgb, u.audio_misc.z, in.uv);
-    let glow_rgb = g_col * (glow_norm * (u.glow_color.w + u.glow_extra.x) * 1.45);
+    // Fluid Edge ambient border glow pass (style 1 = Fluid Edge, 2 = Sphere + Fluid Edge)
+    if (style == 1u || style == 2u) {
+        let edge_x = min(in.uv.x, 1.0 - in.uv.x);
+        let edge_y = min(in.uv.y, 1.0 - in.uv.y);
+        let edge_dist = min(edge_x, edge_y);
+        let aspect = u.resolution.x / max(u.resolution.y, 1.0);
+        let border_coord = vec3<f32>(in.uv.x * aspect * 2.2, in.uv.y * 2.2, u.time * (0.28 + u.flow.w * 0.9));
+        let wave = perlin3(border_coord) * 0.5 + 0.5;
+        let bass = u.bass;
+        let energy = u.audio_misc.z;
+        let spec_angle = abs(atan2(in.uv.y - 0.5, in.uv.x - 0.5)) / PI;
+        let local_spec = sample_spectrum(spec_angle);
 
-    var rgb = vec3<f32>(0.0);
-    if (u.counts.w == 1u) {
-        rgb = core_rgb + glow_rgb;
-    } else {
-        rgb = mix(glow_rgb, core_rgb, core_alpha);
-    }
-
-    // Gentle non-linear bloom lift in linear space (swapchain is sRGB).
-    let lum = length(rgb);
-    if (lum > 0.0001) {
-        let lift = u.glow_cfg.w + (1.0 - u.glow_cfg.w) * (1.0 - exp(-lum * 1.15));
-        rgb *= (0.72 + lift * 0.55);
+        let thickness = 0.045 + 0.085 * wave * (0.35 + energy * 1.15) + bass * 0.075 + local_spec * 0.045;
+        let falloff = pow(clamp(1.0 - edge_dist / max(thickness, 0.001), 0.0, 1.0), 2.35);
+        let rim_core = pow(clamp(1.0 - edge_dist / 0.014, 0.0, 1.0), 2.0) * (0.22 + bass * 0.85);
+        let edge_strength = (falloff * (0.48 + energy * 1.45) + rim_core) * max(0.15, u.glow_color.w);
+        let edge_col = mix(g_col, base_col, wave * 0.65);
+        rgb += edge_col * edge_strength;
     }
 
     // Deep obsidian linear background (appears crisp dark charcoal-black on sRGB surfaces).

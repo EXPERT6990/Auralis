@@ -38,6 +38,10 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
     private var lastAnchorMonoMs: Long = 0L
     private var lastIsPlaying: Boolean = false
     private var sawAdvancingPosition: Boolean = false
+    @Volatile
+    private var activeBusName: String? = null
+    @Volatile
+    private var activeTrackId: String? = null
 
     override fun start() {
         if (!listening.compareAndSet(false, true)) return
@@ -56,21 +60,49 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
         pollJob = null
     }
 
+    override fun seekTo(positionMs: Long) {
+        val bus = activeBusName ?: return
+        val trackId = activeTrackId
+        val targetUs = positionMs.coerceAtLeast(0L) * 1_000L
+        scope.launch {
+            if (!trackId.isNullOrBlank()) {
+                runCommand(
+                    "gdbus", "call", "--session",
+                    "--dest", bus,
+                    "--object-path", "/org/mpris/MediaPlayer2",
+                    "--method", "org.mpris.MediaPlayer2.Player.SetPosition",
+                    trackId,
+                    targetUs.toString(),
+                )
+            }
+        }
+    }
+
     private fun pollActivePlayer(): TrackInfo? {
         val players = listMprisBusNames()
         if (players.isEmpty()) {
             resetAnchor()
+            activeBusName = null
+            activeTrackId = null
             return null
         }
 
-        var fallback: TrackInfo? = null
+        var fallback: Pair<String, TrackInfo>? = null
         for (bus in players) {
             val info = queryPlayer(bus) ?: continue
-            if (info.isPlaying && info.title.isNotBlank()) return stabiliseClock(info)
-            if (fallback == null && info.title.isNotBlank()) fallback = info
+            if (info.isPlaying && info.title.isNotBlank()) {
+                activeBusName = bus
+                return stabiliseClock(info)
+            }
+            if (fallback == null && info.title.isNotBlank()) fallback = bus to info
         }
-        return fallback?.let(::stabiliseClock) ?: run {
+        return fallback?.let { (bus, info) ->
+            activeBusName = bus
+            stabiliseClock(info)
+        } ?: run {
             resetAnchor()
+            activeBusName = null
+            activeTrackId = null
             null
         }
     }
@@ -190,6 +222,7 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
         val album = extractStringField(metaOut, "xesam:album").orEmpty().trim()
         val lengthUs = extractLongField(metaOut, "mpris:length") ?: 0L
         val posUs = extractSingleLong(posOut) ?: 0L
+        extractStringField(metaOut, "mpris:trackid")?.let { activeTrackId = it }
 
         return TrackInfo(
             title = title,

@@ -94,14 +94,21 @@ pub struct NcsParams {
     /// Flow speed in X, Y, Z, and evolution (W).
     pub flow: [f32; 4],
 
-    // 6. Runtime performance
+    // 6. Runtime performance & visualizer style
     /// Target frame rate cap for preview/overlay (0 = uncapped, default 60).
     #[serde(default = "default_max_fps")]
     pub max_fps: u32,
+    /// 0 = NCS Sphere, 1 = Fluid Edge, 2 = Sphere + Fluid Edge.
+    #[serde(default = "default_visualizer_style")]
+    pub visualizer_style: u32,
 }
 
 fn default_max_fps() -> u32 {
     60
+}
+
+fn default_visualizer_style() -> u32 {
+    2
 }
 
 impl Default for NcsParams {
@@ -156,6 +163,7 @@ impl NcsParams {
             displace: [0.22, 0.19, 0.22],
             flow: [0.0, 0.18, 0.0, 0.14],
             max_fps: 60,
+            visualizer_style: 2,
         }
     }
 
@@ -203,6 +211,7 @@ impl NcsParams {
             displace: [0.26, 0.22, 0.25],
             flow: [0.0, 0.14, 0.0, 0.12],
             max_fps: 60,
+            visualizer_style: 0,
         }
     }
 
@@ -250,6 +259,7 @@ impl NcsParams {
             displace: [0.25, 0.21, 0.24],
             flow: [0.04, 0.20, 0.02, 0.16],
             max_fps: 60,
+            visualizer_style: 2,
         }
     }
 
@@ -358,7 +368,7 @@ impl NcsParams {
             ],
             flags: [
                 if self.color_tracking { 1 } else { 0 },
-                0,
+                self.visualizer_style.min(2),
                 0,
                 0,
             ],
