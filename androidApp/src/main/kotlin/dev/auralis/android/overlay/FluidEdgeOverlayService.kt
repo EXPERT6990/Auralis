@@ -12,6 +12,8 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
 import android.os.Build
 import android.os.IBinder
@@ -33,12 +35,14 @@ object FluidEdgeOverlayState {
     @Volatile var edgeBottom: Boolean = true
     @Volatile var edgeLeft: Boolean = true
     @Volatile var edgeRight: Boolean = true
+    @Volatile var googleTheme: Boolean = false
 
-    fun updateColor(rgb: List<Float>, glow: Float) {
+    fun updateColor(rgb: List<Float>, glow: Float, googleTheme: Boolean = this.googleTheme) {
         colorRed = rgb.getOrElse(0) { 0.008f }.coerceIn(0f, 1f)
         colorGreen = rgb.getOrElse(1) { 0.28f }.coerceIn(0f, 1f)
         colorBlue = rgb.getOrElse(2) { 1.0f }.coerceIn(0f, 1f)
         glowIntensity = glow.coerceIn(0.1f, 2.5f)
+        this.googleTheme = googleTheme
     }
 
     fun updateEdges(top: Boolean, bottom: Boolean, left: Boolean, right: Boolean) {
@@ -145,7 +149,61 @@ class FluidEdgeOverlayService : Service() {
 
 private class FluidEdgeView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    }
     private val startNs = System.nanoTime()
+
+    private fun googleColorAt(phase: Double): Int {
+        var p = phase % 1.0
+        if (p < 0.0) p += 1.0
+        val scaled = p * 4.0
+        val i0 = scaled.toInt() % 4
+        val i1 = (i0 + 1) % 4
+        val t = (scaled - scaled.toInt()).toFloat()
+        val s = t * t * (3f - 2f * t)
+        val c0 = GOOGLE_PALETTE[i0]
+        val c1 = GOOGLE_PALETTE[i1]
+        val r = (Color.red(c0) + (Color.red(c1) - Color.red(c0)) * s).toInt().coerceIn(0, 255)
+        val g = (Color.green(c0) + (Color.green(c1) - Color.green(c0)) * s).toInt().coerceIn(0, 255)
+        val b = (Color.blue(c0) + (Color.blue(c1) - Color.blue(c0)) * s).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
+    }
+
+    private fun drawGoogleEdge(
+        canvas: Canvas,
+        rx: Float,
+        ry: Float,
+        rw: Float,
+        rh: Float,
+        spanX0: Float,
+        spanY0: Float,
+        spanX1: Float,
+        spanY1: Float,
+        fadeX0: Float,
+        fadeY0: Float,
+        fadeX1: Float,
+        fadeY1: Float,
+        phase: Double,
+        alpha: Int,
+    ) {
+        val stops = 6
+        val colors = IntArray(stops) { i -> googleColorAt(phase + (i.toDouble() / (stops - 1)) * 0.5) }
+        val save = canvas.saveLayer(rx, ry, rx + rw, ry + rh, null)
+        paint.shader = LinearGradient(spanX0, spanY0, spanX1, spanY1, colors, null, Shader.TileMode.CLAMP)
+        canvas.drawRect(rx, ry, rx + rw, ry + rh, paint)
+        maskPaint.shader = LinearGradient(
+            fadeX0,
+            fadeY0,
+            fadeX1,
+            fadeY1,
+            Color.argb(alpha, 255, 255, 255),
+            Color.argb(0, 255, 255, 255),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(rx, ry, rx + rw, ry + rh, maskPaint)
+        canvas.restoreToCount(save)
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -158,42 +216,71 @@ private class FluidEdgeView(context: Context) : View(context) {
         val pulse = (sin(t * 2.1).toFloat() * 0.5f + 0.5f) * 0.25f * energy
         val e = (energy + pulse).coerceIn(0f, 1.3f)
 
-        val r = (FluidEdgeOverlayState.colorRed.coerceIn(0f, 1f) * 255f).toInt()
-        val g = (FluidEdgeOverlayState.colorGreen.coerceIn(0f, 1f) * 255f).toInt()
-        val b = (FluidEdgeOverlayState.colorBlue.coerceIn(0f, 1f) * 255f).toInt()
-        val alpha = ((0.16f + e * 0.55f) * FluidEdgeOverlayState.glowIntensity.coerceIn(0.2f, 1.6f) * 255f)
+        val isGoogle = FluidEdgeOverlayState.googleTheme
+        val alphaBase = if (isGoogle) 0.24f + e * 0.52f else 0.16f + e * 0.55f
+        val alpha = (alphaBase * FluidEdgeOverlayState.glowIntensity.coerceIn(0.2f, 1.6f) * 255f)
             .toInt()
             .coerceIn(0, 220)
 
-        val edgeCol = Color.argb(alpha, r, g, b)
-        val clearCol = Color.argb(0, r, g, b)
         val minDim = w.coerceAtMost(h)
         val thickness = minDim * (0.045f + e * 0.085f)
 
-        // Top
-        if (FluidEdgeOverlayState.edgeTop) {
-            paint.shader = LinearGradient(0f, 0f, 0f, thickness, edgeCol, clearCol, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, w, thickness, paint)
-        }
+        if (isGoogle) {
+            val phase = t * 0.14
+            // Seamless perimeter rainbow: each edge sweeps 0.5 of the cycle so all 4 corners match.
+            if (FluidEdgeOverlayState.edgeTop) {
+                drawGoogleEdge(canvas, 0f, 0f, w, thickness, 0f, 0f, w, 0f, 0f, 0f, 0f, thickness, phase, alpha)
+            }
+            if (FluidEdgeOverlayState.edgeRight) {
+                drawGoogleEdge(canvas, w - thickness, 0f, thickness, h, w, 0f, w, h, w, 0f, w - thickness, 0f, phase + 0.5, alpha)
+            }
+            if (FluidEdgeOverlayState.edgeBottom) {
+                drawGoogleEdge(canvas, 0f, h - thickness, w, thickness, w, h, 0f, h, 0f, h, 0f, h - thickness, phase, alpha)
+            }
+            if (FluidEdgeOverlayState.edgeLeft) {
+                drawGoogleEdge(canvas, 0f, 0f, thickness, h, 0f, h, 0f, 0f, 0f, 0f, thickness, 0f, phase + 0.5, alpha)
+            }
+        } else {
+            val r = (FluidEdgeOverlayState.colorRed.coerceIn(0f, 1f) * 255f).toInt()
+            val g = (FluidEdgeOverlayState.colorGreen.coerceIn(0f, 1f) * 255f).toInt()
+            val b = (FluidEdgeOverlayState.colorBlue.coerceIn(0f, 1f) * 255f).toInt()
+            val edgeCol = Color.argb(alpha, r, g, b)
+            val clearCol = Color.argb(0, r, g, b)
 
-        // Bottom
-        if (FluidEdgeOverlayState.edgeBottom) {
-            paint.shader = LinearGradient(0f, h, 0f, h - thickness, edgeCol, clearCol, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, h - thickness, w, h, paint)
-        }
+            // Top
+            if (FluidEdgeOverlayState.edgeTop) {
+                paint.shader = LinearGradient(0f, 0f, 0f, thickness, edgeCol, clearCol, Shader.TileMode.CLAMP)
+                canvas.drawRect(0f, 0f, w, thickness, paint)
+            }
 
-        // Left
-        if (FluidEdgeOverlayState.edgeLeft) {
-            paint.shader = LinearGradient(0f, 0f, thickness, 0f, edgeCol, clearCol, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, thickness, h, paint)
-        }
+            // Bottom
+            if (FluidEdgeOverlayState.edgeBottom) {
+                paint.shader = LinearGradient(0f, h, 0f, h - thickness, edgeCol, clearCol, Shader.TileMode.CLAMP)
+                canvas.drawRect(0f, h - thickness, w, h, paint)
+            }
 
-        // Right
-        if (FluidEdgeOverlayState.edgeRight) {
-            paint.shader = LinearGradient(w, 0f, w - thickness, 0f, edgeCol, clearCol, Shader.TileMode.CLAMP)
-            canvas.drawRect(w - thickness, 0f, w, h, paint)
+            // Left
+            if (FluidEdgeOverlayState.edgeLeft) {
+                paint.shader = LinearGradient(0f, 0f, thickness, 0f, edgeCol, clearCol, Shader.TileMode.CLAMP)
+                canvas.drawRect(0f, 0f, thickness, h, paint)
+            }
+
+            // Right
+            if (FluidEdgeOverlayState.edgeRight) {
+                paint.shader = LinearGradient(w, 0f, w - thickness, 0f, edgeCol, clearCol, Shader.TileMode.CLAMP)
+                canvas.drawRect(w - thickness, 0f, w, h, paint)
+            }
         }
 
         postInvalidateOnAnimation()
+    }
+
+    companion object {
+        private val GOOGLE_PALETTE = intArrayOf(
+            Color.rgb(66, 133, 244),  // #4285F4 Blue
+            Color.rgb(234, 67, 53),   // #EA4335 Red
+            Color.rgb(251, 188, 5),   // #FBBC05 Yellow
+            Color.rgb(52, 168, 83),   // #34A853 Green
+        )
     }
 }

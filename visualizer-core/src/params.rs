@@ -101,6 +101,9 @@ pub struct NcsParams {
     /// 0 = NCS Sphere, 1 = Fluid Edge, 2 = Sphere + Fluid Edge.
     #[serde(default = "default_visualizer_style")]
     pub visualizer_style: u32,
+    /// 0 = Custom / Default, 1 = Google Theme (dynamic rainbow palette).
+    #[serde(default)]
+    pub color_theme: u32,
 }
 
 fn default_max_fps() -> u32 {
@@ -164,6 +167,7 @@ impl NcsParams {
             flow: [0.0, 0.18, 0.0, 0.14],
             max_fps: 60,
             visualizer_style: 2,
+            color_theme: 0,
         }
     }
 
@@ -212,6 +216,7 @@ impl NcsParams {
             flow: [0.0, 0.14, 0.0, 0.12],
             max_fps: 60,
             visualizer_style: 0,
+            color_theme: 0,
         }
     }
 
@@ -260,6 +265,7 @@ impl NcsParams {
             flow: [0.04, 0.20, 0.02, 0.16],
             max_fps: 60,
             visualizer_style: 2,
+            color_theme: 0,
         }
     }
 
@@ -369,7 +375,7 @@ impl NcsParams {
             flags: [
                 if self.color_tracking { 1 } else { 0 },
                 self.visualizer_style.min(2),
-                0,
+                self.color_theme.min(1),
                 0,
             ],
         }
@@ -419,6 +425,25 @@ mod tests {
             let decoded: NcsParams = serde_json::from_str(&json).expect("deserialize preset");
             assert_eq!(params.grid_type, decoded.grid_type);
             assert_eq!(params.complexity, decoded.complexity);
+            assert_eq!(params.color_theme, decoded.color_theme);
         }
+    }
+
+    #[test]
+    fn color_theme_defaults_to_zero_and_maps_to_uniform_flag() {
+        let mut params = NcsParams::fluid_edge();
+        assert_eq!(params.color_theme, 0);
+        params.color_theme = 1;
+        let json = serde_json::to_string(&params).expect("serialize google theme");
+        assert!(json.contains("\"color_theme\":1"));
+        let decoded: NcsParams = serde_json::from_str(&json).expect("deserialize google theme");
+        assert_eq!(decoded.color_theme, 1);
+        let uniforms = decoded.to_uniforms(640, 360, 0.0, 0.0, 0.0, 0.0, 0.0);
+        assert_eq!(uniforms.flags[2], 1);
+
+        let mut value: serde_json::Value = serde_json::from_str(&json).expect("parse json value");
+        value.as_object_mut().expect("object").remove("color_theme");
+        let legacy: NcsParams = serde_json::from_value(value).expect("deserialize legacy");
+        assert_eq!(legacy.color_theme, 0);
     }
 }

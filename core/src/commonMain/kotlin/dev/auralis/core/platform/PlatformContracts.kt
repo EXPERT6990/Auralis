@@ -1,7 +1,12 @@
 package dev.auralis.core.platform
 
+import dev.auralis.core.color.AmbientColors
 import dev.auralis.core.model.TrackInfo
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+private val EmptyAmbientColorsFlow: StateFlow<AmbientColors?> = MutableStateFlow<AmbientColors?>(null).asStateFlow()
 
 /**
  * OS-agnostic media metadata bridge.
@@ -13,6 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
  */
 interface MediaSessionBridge {
     val currentTrack: StateFlow<TrackInfo?>
+    val ambientColors: StateFlow<AmbientColors?>
+        get() = EmptyAmbientColorsFlow
     fun start()
     fun stop()
     fun seekTo(positionMs: Long) {}

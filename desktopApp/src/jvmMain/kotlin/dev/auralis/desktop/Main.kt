@@ -7,8 +7,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -23,6 +25,8 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import dev.auralis.core.model.BackgroundMode
+import dev.auralis.core.model.ColorThemeMode
 import dev.auralis.core.model.LyricsStyle
 import dev.auralis.core.model.NcsParams
 import dev.auralis.core.model.OverlayEdges
@@ -32,6 +36,7 @@ import dev.auralis.ui.DisplayMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 fun main() = application {
@@ -48,16 +53,22 @@ fun main() = application {
     }
     val savedLyricsStyle = remember { LyricsStyle.fromName(savedSettings.lyricsStyleName) }
     val savedOverlayEdges = remember { savedSettings.overlayEdges() }
+    val savedBackgroundMode = remember { BackgroundMode.fromName(savedSettings.backgroundModeName) }
+    val savedColorTheme = remember { ColorThemeMode.fromName(savedSettings.colorThemeName) }
     val lyricsCacheStore = remember { DesktopLyricsCacheStore() }
     val desktopOverlay = remember { DesktopFluidEdgeOverlay() }
     val overlayAvailable = remember { desktopOverlay.isAvailable() }
+    val scope = rememberCoroutineScope()
 
-    var currentParams by remember { mutableStateOf(savedSettings.params) }
+    var currentParams by remember { mutableStateOf(savedSettings.params.copy(colorTheme = savedColorTheme.themeId)) }
     var currentDisplayMode by remember { mutableStateOf(savedDisplayMode) }
+    var currentBackgroundMode by remember { mutableStateOf(savedBackgroundMode) }
     var overlayEdges by remember { mutableStateOf(savedOverlayEdges) }
     var isPlaying by remember { mutableStateOf(false) }
     var overlayEnabled by remember { mutableStateOf(false) }
     var liveEnergy by remember { mutableFloatStateOf(0f) }
+    var pickedBgPath by remember { mutableStateOf<String?>(null) }
+    var pickedBgNonce by remember { mutableIntStateOf(0) }
 
     val embeddedVisualizer = remember {
         DesktopNativeVisualizer.tryCreate(width = 960, height = 640)
@@ -73,12 +84,12 @@ fun main() = application {
         val r = params.color.getOrElse(0) { 0.008f }.coerceIn(0f, 1f)
         val g = params.color.getOrElse(1) { 0.28f }.coerceIn(0f, 1f)
         val b = params.color.getOrElse(2) { 1.0f }.coerceIn(0f, 1f)
-        desktopOverlay.updateState(r, g, b, params.glowIntensity, energy, playing, edges)
+        desktopOverlay.updateState(r, g, b, params.glowIntensity, energy, playing, edges, params.colorTheme)
     }
 
     DisposableEffect(Unit) {
         mediaBridge?.start()
-        embeddedVisualizer?.updateParams(savedSettings.params)
+        embeddedVisualizer?.updateParams(currentParams)
         onDispose {
             desktopOverlay.stop()
             mediaBridge?.stop()
@@ -89,8 +100,9 @@ fun main() = application {
     LaunchedEffect(embeddedVisualizer) {
         val viz = embeddedVisualizer ?: return@LaunchedEffect
         while (isActive) {
-            // Pause GPU rendering in Lyrics Only mode (unless the Fluid Edge overlay needs live energy).
-            if (currentDisplayMode == DisplayMode.LYRICS_ONLY && !overlayEnabled) {
+            val gpuPaused = (currentDisplayMode == DisplayMode.LYRICS_ONLY || currentBackgroundMode != BackgroundMode.SHADER) && !overlayEnabled
+            // Pause GPU rendering in Lyrics Only or non-shader background modes (unless overlay needs live energy).
+            if (gpuPaused) {
                 delay(120L)
                 continue
             }
@@ -166,7 +178,7 @@ fun main() = application {
         },
     ) {
         AuralisApp(
-            initialParams = savedSettings.params,
+            initialParams = currentParams,
             initialDisplayMode = savedDisplayMode,
             initialInactiveBlurDp = savedSettings.inactiveBlurDp,
             initialPreset = savedPreset,
@@ -175,13 +187,21 @@ fun main() = application {
             initialLyricsStyle = savedLyricsStyle,
             initialCustomPresets = savedSettings.customPresets,
             initialOverlayEdges = savedOverlayEdges,
+            initialAmbientTintEnabled = savedSettings.ambientTintEnabled,
+            initialAmbientSyncVisualizer = savedSettings.ambientSyncVisualizer,
+            initialBackgroundMode = savedBackgroundMode,
+            initialBackgroundImagePath = savedSettings.backgroundImagePath,
+            initialBackgroundColor = savedSettings.backgroundColor,
+            initialColorTheme = savedColorTheme,
+            pickedBackgroundImagePath = pickedBgPath,
+            pickedBackgroundImageNonce = pickedBgNonce,
             mediaBridge = mediaBridge,
             lyricsCacheStore = lyricsCacheStore,
             nativeStatus = if (embeddedVisualizer != null) {
-                if (currentDisplayMode == DisplayMode.LYRICS_ONLY && !overlayEnabled) {
-                    "GPU paused (Lyrics Only)"
-                } else {
-                    "Embedded wgpu core active"
+                when {
+                    currentDisplayMode == DisplayMode.LYRICS_ONLY && !overlayEnabled -> "GPU paused (Lyrics Only)"
+                    currentBackgroundMode != BackgroundMode.SHADER && !overlayEnabled -> "GPU paused (${currentBackgroundMode.label})"
+                    else -> "Embedded wgpu core active"
                 }
             } else {
                 "Native core missing — run cargo build --release --lib"
@@ -214,6 +234,7 @@ fun main() = application {
                             energy = liveEnergy,
                             isPlaying = isPlaying,
                             edges = overlayEdges,
+                            colorTheme = currentParams.colorTheme,
                         )
                     }
                 }
@@ -235,6 +256,21 @@ fun main() = application {
             },
             onDisplayModeChanged = { mode ->
                 currentDisplayMode = mode
+            },
+            onBackgroundModeChanged = { mode ->
+                currentBackgroundMode = mode
+            },
+            onPickBackgroundImage = {
+                scope.launch {
+                    val path = withContext(Dispatchers.IO) { pickBackgroundImageFile() }
+                    if (!path.isNullOrBlank()) {
+                        pickedBgPath = path
+                        pickedBgNonce += 1
+                    }
+                }
+            },
+            backgroundImageSlot = { path, modifier ->
+                DesktopBackgroundImage(path = path, modifier = modifier)
             },
             onParamsChanged = { next ->
                 currentParams = next

@@ -14,7 +14,7 @@ struct Uniforms {
     displace: vec4<f32>,        // xyz: displacement ratios
     flow: vec4<f32>,            // xyz: flow speed, w: evolution speed
     counts: vec4<u32>,          // x: grid_side, y: grid_type, z: complexity, w: glow_blend_mode
-    flags: vec4<u32>,           // x: color_tracking, y: visualizer_style (0=sphere, 1=edge, 2=both)
+    flags: vec4<u32>,           // x: color_tracking, y: visualizer_style (0=sphere, 1=edge, 2=both), z: color_theme (0=custom, 1=google)
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -261,6 +261,26 @@ fn resolve_depth(depth: f32) -> f32 {
     return clamp(alpha * energy * 0.88, 0.0, 4.5);
 }
 
+fn google_rainbow(t: f32) -> vec3<f32> {
+    // Smooth cyclic interpolation across linear-space Google brand colors:
+    // Blue (#4285F4) -> Red (#EA4335) -> Yellow (#FBBC05) -> Green (#34A853).
+    let g_blue = vec3<f32>(0.054, 0.235, 0.905);
+    let g_red = vec3<f32>(0.823, 0.056, 0.036);
+    let g_yellow = vec3<f32>(0.965, 0.503, 0.002);
+    let g_green = vec3<f32>(0.034, 0.392, 0.086);
+
+    let phase = fract(t) * 4.0;
+    let s = smoothstep(0.0, 1.0, fract(phase));
+    if (phase < 1.0) {
+        return mix(g_blue, g_red, s);
+    } else if (phase < 2.0) {
+        return mix(g_red, g_yellow, s);
+    } else if (phase < 3.0) {
+        return mix(g_yellow, g_green, s);
+    }
+    return mix(g_green, g_blue, s);
+}
+
 fn track_color(base: vec3<f32>, energy: f32, uv: vec2<f32>) -> vec3<f32> {
     if (u.flags.x == 0u) {
         return base;
@@ -276,8 +296,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let py = i32(floor(in.pos.y));
     let min_dim = min(u.resolution.x, u.resolution.y);
     let style = u.flags.y;
-    let base_col = track_color(u.color.rgb, u.audio_misc.z, in.uv);
-    let g_col = track_color(u.glow_color.rgb, u.audio_misc.z, in.uv);
+    let is_google = u.flags.z == 1u;
+    let centered = in.uv - vec2<f32>(0.5, 0.5);
+    let angle_norm = (atan2(centered.y, centered.x) / TWO_PI) + 0.5;
+    let google_phase = angle_norm + length(centered) * 0.35 + u.time * 0.14 + u.audio_misc.z * 0.08;
+    let base_col = select(
+        track_color(u.color.rgb, u.audio_misc.z, in.uv),
+        google_rainbow(google_phase),
+        is_google,
+    );
+    let g_col = select(
+        track_color(u.glow_color.rgb, u.audio_misc.z, in.uv),
+        google_rainbow(google_phase + 0.16) * 0.88,
+        is_google,
+    );
 
     var rgb = vec3<f32>(0.0);
 
@@ -343,12 +375,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let falloff = pow(clamp(1.0 - edge_dist / max(thickness, 0.001), 0.0, 1.0), 2.35);
         let rim_core = pow(clamp(1.0 - edge_dist / 0.014, 0.0, 1.0), 2.0) * (0.22 + bass * 0.85);
         let edge_strength = (falloff * (0.48 + energy * 1.45) + rim_core) * max(0.15, u.glow_color.w);
-        let edge_col = mix(g_col, base_col, wave * 0.65);
+        let edge_col = select(
+            mix(g_col, base_col, wave * 0.65),
+            google_rainbow(angle_norm * 1.0 + u.time * 0.16 + wave * 0.12),
+            is_google,
+        );
         rgb += edge_col * edge_strength;
     }
 
     // Deep obsidian linear background (appears crisp dark charcoal-black on sRGB surfaces).
-    let bg = vec3<f32>(0.0025, 0.0038, 0.009);
+    var bg = vec3<f32>(0.0025, 0.0038, 0.009);
+    if (is_google) {
+        let wash = google_rainbow(in.uv.x * 0.45 + in.uv.y * 0.25 + u.time * 0.06);
+        bg += wash * (0.006 + u.audio_misc.z * 0.008);
+    }
     let final_rgb = bg + rgb;
     return vec4<f32>(final_rgb, 1.0);
 }

@@ -1,6 +1,7 @@
 package dev.auralis.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -49,6 +50,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,11 +69,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.auralis.core.color.AmbientColors
 import dev.auralis.core.lyrics.LrcParser
 import dev.auralis.core.lyrics.LrclibLyricsRepository
 import dev.auralis.core.lyrics.LyricsCacheStore
 import dev.auralis.core.lyrics.LyricsResult
 import dev.auralis.core.model.AppSettings
+import dev.auralis.core.model.BackgroundMode
+import dev.auralis.core.model.ColorThemeMode
 import dev.auralis.core.model.LyricLine
 import dev.auralis.core.model.LyricsStyle
 import dev.auralis.core.model.NamedPreset
@@ -115,6 +120,50 @@ private val ColorSwatches = listOf(
     "Ice" to listOf(0.75f, 0.88f, 1.0f),
 )
 
+private val SolidBgSwatches = listOf(
+    "Obsidian" to listOf(0.02f, 0.03f, 0.06f),
+    "Midnight" to listOf(0.04f, 0.07f, 0.16f),
+    "Pure Black" to listOf(0.0f, 0.0f, 0.0f),
+    "Charcoal" to listOf(0.10f, 0.11f, 0.14f),
+    "Plum" to listOf(0.13f, 0.05f, 0.16f),
+    "Forest" to listOf(0.04f, 0.11f, 0.08f),
+    "Burgundy" to listOf(0.16f, 0.04f, 0.07f),
+)
+
+private val GooglePalette = listOf(
+    Color(0xFF4285F4), // Blue
+    Color(0xFFEA4335), // Red
+    Color(0xFFFBBC05), // Yellow
+    Color(0xFF34A853), // Green
+)
+
+private fun googleColorAt(phase: Float): Color {
+    val p = ((phase % 1f) + 1f) % 1f
+    val scaled = p * GooglePalette.size
+    val i0 = scaled.toInt() % GooglePalette.size
+    val i1 = (i0 + 1) % GooglePalette.size
+    val t = scaled - scaled.toInt()
+    val smooth = t * t * (3f - 2f * t)
+    return lerp(GooglePalette[i0], GooglePalette[i1], smooth)
+}
+
+private fun googleRainbowBrush(phase: Float, alpha: Float = 1f): Brush =
+    Brush.horizontalGradient(
+        colors = listOf(
+            googleColorAt(phase).copy(alpha = alpha),
+            googleColorAt(phase + 0.25f).copy(alpha = alpha),
+            googleColorAt(phase + 0.50f).copy(alpha = alpha),
+            googleColorAt(phase + 0.75f).copy(alpha = alpha),
+            googleColorAt(phase + 1.0f).copy(alpha = alpha),
+        ),
+    )
+
+private fun cleanRgbList(values: List<Float>, fallback: List<Float>): List<Float> =
+    List(3) { idx ->
+        val raw = values.getOrElse(idx) { fallback.getOrElse(idx) { 0f } }
+        if (raw.isFinite()) raw.coerceIn(0f, 1f) else fallback.getOrElse(idx) { 0f }
+    }
+
 enum class DisplayMode(val label: String) {
     LYRICS_AND_VISUALIZER("Lyrics + Visualizer"),
     LYRICS_ONLY("Lyrics Only"),
@@ -139,6 +188,14 @@ fun AuralisApp(
     initialLyricsStyle: LyricsStyle = LyricsStyle.LIQUID_CRYSTAL,
     initialCustomPresets: List<NamedPreset> = emptyList(),
     initialOverlayEdges: OverlayEdges = OverlayEdges(),
+    initialAmbientTintEnabled: Boolean = true,
+    initialAmbientSyncVisualizer: Boolean = false,
+    initialBackgroundMode: BackgroundMode = BackgroundMode.SHADER,
+    initialBackgroundImagePath: String = "",
+    initialBackgroundColor: List<Float> = listOf(0.02f, 0.03f, 0.06f),
+    initialColorTheme: ColorThemeMode = ColorThemeMode.CUSTOM,
+    pickedBackgroundImagePath: String? = null,
+    pickedBackgroundImageNonce: Int = 0,
     mediaBridge: MediaSessionBridge? = null,
     lyricsCacheStore: LyricsCacheStore? = null,
     visualizerRunning: Boolean = false,
@@ -155,6 +212,9 @@ fun AuralisApp(
     onOverlayEdgesChanged: (OverlayEdges) -> Unit = {},
     onPlayingChanged: (Boolean) -> Unit = {},
     onDisplayModeChanged: (DisplayMode) -> Unit = {},
+    onBackgroundModeChanged: (BackgroundMode) -> Unit = {},
+    onPickBackgroundImage: (() -> Unit)? = null,
+    backgroundImageSlot: (@Composable (String, Modifier) -> Unit)? = null,
     visualizerSlot: (@Composable (Modifier) -> Unit)? = null,
     onParamsChanged: (NcsParams) -> Unit = {},
     onAppSettingsChanged: (AppSettings) -> Unit = {},
@@ -173,6 +233,11 @@ fun AuralisApp(
     } else {
         null
     }
+    val ambientColors: AmbientColors? = if (mediaBridge != null) {
+        mediaBridge.ambientColors.collectAsState().value
+    } else {
+        null
+    }
 
     var selectedPreset by remember { mutableStateOf(initialPreset) }
     var params by remember { mutableStateOf(initialParams) }
@@ -185,6 +250,15 @@ fun AuralisApp(
     var lyricsStyle by remember { mutableStateOf(initialLyricsStyle) }
     var customPresets by remember { mutableStateOf(initialCustomPresets) }
     var overlayEdges by remember { mutableStateOf(initialOverlayEdges) }
+    var ambientTintEnabled by remember { mutableStateOf(initialAmbientTintEnabled) }
+    var ambientSyncVisualizer by remember { mutableStateOf(initialAmbientSyncVisualizer) }
+    var backgroundMode by remember { mutableStateOf(initialBackgroundMode) }
+    var backgroundImagePath by remember { mutableStateOf(initialBackgroundImagePath) }
+    var backgroundColor by remember {
+        mutableStateOf(cleanRgbList(initialBackgroundColor, listOf(0.02f, 0.03f, 0.06f)))
+    }
+    var colorTheme by remember { mutableStateOf(initialColorTheme) }
+    var googlePhase by remember { mutableFloatStateOf(0f) }
     var newPresetName by remember { mutableStateOf("") }
     var presetJsonText by remember { mutableStateOf("") }
     var presetJsonExpanded by remember { mutableStateOf(false) }
@@ -201,10 +275,16 @@ fun AuralisApp(
         nextStyle: LyricsStyle = lyricsStyle,
         nextCustomPresets: List<NamedPreset> = customPresets,
         nextOverlayEdges: OverlayEdges = overlayEdges,
+        nextAmbientTint: Boolean = ambientTintEnabled,
+        nextAmbientSync: Boolean = ambientSyncVisualizer,
+        nextBackgroundMode: BackgroundMode = backgroundMode,
+        nextBackgroundImagePath: String = backgroundImagePath,
+        nextBackgroundColor: List<Float> = backgroundColor,
+        nextColorTheme: ColorThemeMode = colorTheme,
     ) {
         onAppSettingsChanged(
             AppSettings(
-                params = nextParams,
+                params = nextParams.copy(colorTheme = nextColorTheme.themeId),
                 displayModeName = nextMode.name,
                 inactiveBlurDp = nextBlur,
                 selectedPresetName = nextPreset.name,
@@ -216,8 +296,38 @@ fun AuralisApp(
                 overlayEdgeBottom = nextOverlayEdges.bottom,
                 overlayEdgeLeft = nextOverlayEdges.left,
                 overlayEdgeRight = nextOverlayEdges.right,
+                ambientTintEnabled = nextAmbientTint,
+                ambientSyncVisualizer = nextAmbientSync,
+                backgroundModeName = nextBackgroundMode.name,
+                backgroundImagePath = nextBackgroundImagePath,
+                backgroundColor = nextBackgroundColor,
+                colorThemeName = nextColorTheme.name,
             ),
         )
+    }
+
+    LaunchedEffect(pickedBackgroundImageNonce) {
+        if (pickedBackgroundImageNonce > 0 && !pickedBackgroundImagePath.isNullOrBlank()) {
+            backgroundImagePath = pickedBackgroundImagePath
+            backgroundMode = BackgroundMode.IMAGE
+            onBackgroundModeChanged(BackgroundMode.IMAGE)
+            persistSettings(
+                nextBackgroundMode = BackgroundMode.IMAGE,
+                nextBackgroundImagePath = pickedBackgroundImagePath,
+            )
+        }
+    }
+
+    val isGoogleTheme = colorTheme == ColorThemeMode.GOOGLE
+    LaunchedEffect(isGoogleTheme) {
+        if (!isGoogleTheme) {
+            googlePhase = 0f
+            return@LaunchedEffect
+        }
+        while (true) {
+            googlePhase = (googlePhase + 0.008f) % 1f
+            delay(50L)
+        }
     }
 
     // Auto-hiding HUD (top-right settings icon + bottom compact playback controls).
@@ -230,10 +340,21 @@ fun AuralisApp(
     var nowMs by remember { mutableLongStateOf(monotonicTimeMs()) }
     var syncOffsetMs by remember { mutableLongStateOf(0L) }
 
-    fun updateParams(next: NcsParams, nextPreset: PresetId = selectedPreset) {
-        params = next
-        onParamsChanged(next)
-        persistSettings(nextParams = next, nextPreset = nextPreset)
+    fun updateParams(
+        next: NcsParams,
+        nextPreset: PresetId = selectedPreset,
+        nextColorTheme: ColorThemeMode = colorTheme,
+        nextAmbientSync: Boolean = ambientSyncVisualizer,
+    ) {
+        params = next.copy(colorTheme = nextColorTheme.themeId)
+        colorTheme = nextColorTheme
+        ambientSyncVisualizer = nextAmbientSync
+        persistSettings(
+            nextParams = params,
+            nextPreset = nextPreset,
+            nextColorTheme = nextColorTheme,
+            nextAmbientSync = nextAmbientSync,
+        )
     }
 
     fun revealHud() {
@@ -255,10 +376,11 @@ fun AuralisApp(
         }
     }
 
-    // Emit initial display mode once on mount; user toggles also invoke onDisplayModeChanged
+    // Emit initial display & background mode once on mount; user toggles also invoke callbacks
     // synchronously inside the button click so Android's SurfaceView never sees stale mode.
     LaunchedEffect(Unit) {
         onDisplayModeChanged(displayMode)
+        onBackgroundModeChanged(backgroundMode)
     }
 
     // Notify host (Android native renderer / audio bridge) whenever playback state flips.
@@ -310,12 +432,48 @@ fun AuralisApp(
         if (res != null && res.isSynced) LrcParser.activeLineIndex(res.lines, livePosMs) else -1
     }
 
-    val accentColor = remember(params.color) {
+    val effectiveParams = remember(params, colorTheme, ambientTintEnabled, ambientSyncVisualizer, ambientColors) {
+        when {
+            colorTheme == ColorThemeMode.GOOGLE -> params.copy(colorTheme = ColorThemeMode.GOOGLE.themeId)
+            ambientTintEnabled && ambientSyncVisualizer && ambientColors != null -> params.copy(
+                colorTheme = 0,
+                color = ambientColors.primaryLinear,
+                glowColor = ambientColors.glowLinear,
+            )
+            else -> params.copy(colorTheme = 0)
+        }
+    }
+
+    LaunchedEffect(effectiveParams) {
+        onParamsChanged(effectiveParams)
+    }
+
+    val customAccentColor = remember(params.color) {
         val r = params.color.getOrElse(0) { 0.05f }.coerceIn(0f, 1f)
         val g = params.color.getOrElse(1) { 0.58f }.coerceIn(0f, 1f)
         val b = params.color.getOrElse(2) { 0.98f }.coerceIn(0f, 1f)
         lerp(Color(r, g, b), Color(0xFF38BDF8), 0.35f)
     }
+
+    val targetAccentColor = when {
+        isGoogleTheme -> googleColorAt(googlePhase)
+        ambientTintEnabled && ambientColors != null -> Color(ambientColors.primarySrgb)
+        else -> customAccentColor
+    }
+    val targetSecondaryWashColor = when {
+        isGoogleTheme -> googleColorAt(googlePhase + 0.35f)
+        ambientTintEnabled && ambientColors != null -> Color(ambientColors.secondarySrgb)
+        else -> customAccentColor
+    }
+    val accentColor by animateColorAsState(
+        targetValue = targetAccentColor,
+        animationSpec = tween(durationMillis = if (isGoogleTheme) 120 else 650),
+    )
+    val secondaryWashColor by animateColorAsState(
+        targetValue = targetSecondaryWashColor,
+        animationSpec = tween(durationMillis = if (isGoogleTheme) 120 else 650),
+    )
+    val ambientWashActive = isGoogleTheme || (ambientTintEnabled && ambientColors != null)
 
     fun seekToPosition(targetMs: Long) {
         val clamped = targetMs.coerceAtLeast(0L)
@@ -329,40 +487,133 @@ fun AuralisApp(
         }
     }
 
-    val showVisualizer = displayMode != DisplayMode.LYRICS_ONLY
+    val showVisualizer = displayMode != DisplayMode.LYRICS_ONLY && backgroundMode == BackgroundMode.SHADER
     val showLyrics = displayMode != DisplayMode.VISUALIZER_ONLY
+    val solidBgColor = remember(backgroundColor) {
+        Color(
+            red = backgroundColor.getOrElse(0) { 0.02f }.coerceIn(0f, 1f),
+            green = backgroundColor.getOrElse(1) { 0.03f }.coerceIn(0f, 1f),
+            blue = backgroundColor.getOrElse(2) { 0.06f }.coerceIn(0f, 1f),
+        )
+    }
 
     MaterialTheme(colorScheme = AuralisColors) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(AuralisColors.background)
+                .background(if (backgroundMode == BackgroundMode.SOLID_COLOR) solidBgColor else AuralisColors.background)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) { revealHud() },
         ) {
-            // 1. Fullscreen Background Layer: Live GPU Visualizer or Ambient Gradient
-            if (showVisualizer && visualizerSlot != null) {
-                visualizerSlot(Modifier.fillMaxSize())
-            } else {
+            // 1. Fullscreen Background Layer: Shader, Custom Image/GIF, or Solid RGB Color
+            when (backgroundMode) {
+                BackgroundMode.SHADER -> {
+                    if (showVisualizer && visualizerSlot != null) {
+                        visualizerSlot(Modifier.fillMaxSize())
+                    } else if (isGoogleTheme) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            googleColorAt(googlePhase).copy(alpha = 0.24f),
+                                            googleColorAt(googlePhase + 0.25f).copy(alpha = 0.16f),
+                                            Color(0xFF040812),
+                                            googleColorAt(googlePhase + 0.55f).copy(alpha = 0.20f),
+                                            googleColorAt(googlePhase + 0.78f).copy(alpha = 0.18f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            accentColor.copy(alpha = if (showVisualizer) 0.28f else if (ambientWashActive) 0.22f else 0.14f),
+                                            secondaryWashColor.copy(alpha = if (ambientWashActive) 0.10f else 0.04f),
+                                            Color(0xFF040812),
+                                            Color(0xFF020308),
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+                }
+
+                BackgroundMode.IMAGE -> {
+                    if (backgroundImageSlot != null && backgroundImagePath.isNotBlank()) {
+                        backgroundImageSlot(backgroundImagePath, Modifier.fillMaxSize())
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            accentColor.copy(alpha = 0.20f),
+                                            Color(0xFF060B18),
+                                            Color(0xFF020308),
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+                }
+
+                BackgroundMode.SOLID_COLOR -> {
+                    Box(modifier = Modifier.fillMaxSize().background(solidBgColor))
+                }
+            }
+
+            // Ambient tint wash (album-art tint or Google rainbow wash) over background.
+            if (isGoogleTheme && !(backgroundMode == BackgroundMode.SHADER && showVisualizer && visualizerSlot != null)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(googleRainbowBrush(googlePhase, alpha = if (backgroundMode == BackgroundMode.IMAGE) 0.16f else 0.20f)),
+                )
+            } else if (ambientTintEnabled && ambientColors != null && backgroundMode != BackgroundMode.SHADER) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(
-                                    accentColor.copy(alpha = if (showVisualizer) 0.28f else 0.16f),
-                                    Color(0xFF040812),
-                                    Color(0xFF020308),
+                                    accentColor.copy(alpha = if (backgroundMode == BackgroundMode.IMAGE) 0.16f else 0.22f),
+                                    secondaryWashColor.copy(alpha = 0.08f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+            } else if (ambientTintEnabled && ambientColors != null && backgroundMode == BackgroundMode.SHADER && showVisualizer && visualizerSlot != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    accentColor.copy(alpha = 0.10f),
+                                    secondaryWashColor.copy(alpha = 0.04f),
+                                    Color.Transparent,
                                 ),
                             ),
                         ),
                 )
             }
 
-            // Configurable readability scrim when lyrics float directly over the visualizer.
-            if (showLyrics && showVisualizer && visualizerSlot != null && scrimOpacity > 0.01f) {
+            // Configurable readability scrim when lyrics float directly over shader or image/GIF.
+            val applyScrim = showLyrics && scrimOpacity > 0.01f && (
+                (showVisualizer && visualizerSlot != null) ||
+                    (backgroundMode == BackgroundMode.IMAGE && backgroundImagePath.isNotBlank())
+                )
+            if (applyScrim) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -382,6 +633,9 @@ fun AuralisApp(
                     fontScale = lyricFontScale,
                     lyricsStyle = lyricsStyle,
                     accentColor = accentColor,
+                    isGoogleTheme = isGoogleTheme,
+                    googlePhase = googlePhase,
+                    ambientTintActive = ambientWashActive,
                     onSeek = ::seekToPosition,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -412,7 +666,13 @@ fun AuralisApp(
                         .size(48.dp)
                         .clip(CircleShape)
                         .background(Color(0xCC0C1220))
-                        .border(1.dp, accentColor.copy(alpha = 0.6f), CircleShape)
+                        .then(
+                            if (isGoogleTheme) {
+                                Modifier.border(1.5.dp, googleRainbowBrush(googlePhase, 0.85f), CircleShape)
+                            } else {
+                                Modifier.border(1.dp, accentColor.copy(alpha = 0.6f), CircleShape)
+                            },
+                        )
                         .clickable {
                             hudVisible = false
                             settingsOpen = true
@@ -442,6 +702,8 @@ fun AuralisApp(
                         track = track,
                         positionMs = livePosMs,
                         accentColor = accentColor,
+                        isGoogleTheme = isGoogleTheme,
+                        googlePhase = googlePhase,
                         onPrevious = {
                             revealHud()
                             mediaBridge.skipPrevious()
@@ -495,7 +757,13 @@ fun AuralisApp(
                             .widthIn(max = 560.dp)
                             .fillMaxWidth()
                             .fillMaxHeight(0.84f)
-                            .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+                            .then(
+                                if (isGoogleTheme) {
+                                    Modifier.border(1.5.dp, googleRainbowBrush(googlePhase, 0.65f), RoundedCornerShape(24.dp))
+                                } else {
+                                    Modifier.border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+                                },
+                            )
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -581,6 +849,239 @@ fun AuralisApp(
                                                         modifier = Modifier.fillMaxWidth(),
                                                     ) { Text(mode.label) }
                                                 }
+                                            }
+                                        }
+
+                                        Text(
+                                            text = "Background Mode",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color(0xFFE2E8F0),
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            BackgroundMode.entries.forEach { bgMode ->
+                                                val selected = bgMode == backgroundMode
+                                                if (selected) {
+                                                    Button(
+                                                        onClick = {
+                                                            backgroundMode = bgMode
+                                                            onBackgroundModeChanged(bgMode)
+                                                            persistSettings(nextBackgroundMode = bgMode)
+                                                        },
+                                                        colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                                        modifier = Modifier.weight(1f),
+                                                    ) { Text(bgMode.label, maxLines = 1, fontSize = 11.sp) }
+                                                } else {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            backgroundMode = bgMode
+                                                            onBackgroundModeChanged(bgMode)
+                                                            persistSettings(nextBackgroundMode = bgMode)
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                                        modifier = Modifier.weight(1f),
+                                                    ) { Text(bgMode.label, maxLines = 1, fontSize = 11.sp) }
+                                                }
+                                            }
+                                        }
+
+                                        if (backgroundMode == BackgroundMode.IMAGE) {
+                                            val fileLabel = backgroundImagePath.substringAfterLast('/').substringAfterLast('\\')
+                                                .ifBlank { "No image / GIF selected" }
+                                            Text(
+                                                text = "Selected: $fileLabel",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFF94A3B8),
+                                            )
+                                            OutlinedTextField(
+                                                value = backgroundImagePath,
+                                                onValueChange = { nextPath ->
+                                                    backgroundImagePath = nextPath
+                                                    persistSettings(nextBackgroundImagePath = nextPath)
+                                                },
+                                                label = { Text("Image or GIF path", fontSize = 12.sp) },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                if (onPickBackgroundImage != null) {
+                                                    Button(
+                                                        onClick = onPickBackgroundImage,
+                                                        modifier = Modifier.weight(1f),
+                                                    ) { Text("Choose Image / GIF") }
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        backgroundImagePath = ""
+                                                        persistSettings(nextBackgroundImagePath = "")
+                                                    },
+                                                    enabled = backgroundImagePath.isNotBlank(),
+                                                ) { Text("Clear") }
+                                            }
+                                        }
+
+                                        if (backgroundMode == BackgroundMode.SOLID_COLOR) {
+                                            Text(
+                                                text = "Background Color (RGB)",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFFCBD5E1),
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                SolidBgSwatches.forEach { (_, rgb) ->
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(28.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(rgb[0], rgb[1], rgb[2]))
+                                                            .border(1.5.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                                                            .clickable {
+                                                                backgroundColor = rgb
+                                                                persistSettings(nextBackgroundColor = rgb)
+                                                            },
+                                                    )
+                                                }
+                                            }
+                                            val bgR = backgroundColor.getOrElse(0) { 0.02f }.coerceIn(0f, 1f)
+                                            val bgG = backgroundColor.getOrElse(1) { 0.03f }.coerceIn(0f, 1f)
+                                            val bgB = backgroundColor.getOrElse(2) { 0.06f }.coerceIn(0f, 1f)
+                                            ParamSlider("Bg Red", bgR, 0f..1f) { r ->
+                                                val next = listOf(r, bgG, bgB)
+                                                backgroundColor = next
+                                                persistSettings(nextBackgroundColor = next)
+                                            }
+                                            ParamSlider("Bg Green", bgG, 0f..1f) { g ->
+                                                val next = listOf(bgR, g, bgB)
+                                                backgroundColor = next
+                                                persistSettings(nextBackgroundColor = next)
+                                            }
+                                            ParamSlider("Bg Blue", bgB, 0f..1f) { b ->
+                                                val next = listOf(bgR, bgG, b)
+                                                backgroundColor = next
+                                                persistSettings(nextBackgroundColor = next)
+                                            }
+                                        }
+
+                                        Text(
+                                            text = "Color Theme & Ambient Tinting",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color(0xFFE2E8F0),
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            ColorThemeMode.entries.forEach { theme ->
+                                                val selected = theme == colorTheme
+                                                if (selected) {
+                                                    Button(
+                                                        onClick = {
+                                                            colorTheme = theme
+                                                            params = params.copy(colorTheme = theme.themeId)
+                                                            persistSettings(nextParams = params, nextColorTheme = theme)
+                                                        },
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = if (theme == ColorThemeMode.GOOGLE) {
+                                                                googleColorAt(googlePhase)
+                                                            } else {
+                                                                AuralisColors.primary
+                                                            },
+                                                        ),
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                        modifier = Modifier.weight(1f),
+                                                    ) { Text(theme.label, maxLines = 1, fontSize = 12.sp) }
+                                                } else {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            colorTheme = theme
+                                                            params = params.copy(colorTheme = theme.themeId)
+                                                            persistSettings(nextParams = params, nextColorTheme = theme)
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                        modifier = Modifier.weight(1f),
+                                                    ) { Text(theme.label, maxLines = 1, fontSize = 12.sp) }
+                                                }
+                                            }
+                                        }
+                                        if (isGoogleTheme) {
+                                            Text(
+                                                text = "Google Theme applies dynamic rainbow colors across the fluid overlay, background, lyrics, and visualizer.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFF94A3B8),
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (ambientTintEnabled) {
+                                                Button(
+                                                    onClick = {
+                                                        ambientTintEnabled = false
+                                                        persistSettings(nextAmbientTint = false)
+                                                    },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.secondary),
+                                                    modifier = Modifier.weight(1f),
+                                                ) { Text("Ambient Tint: ON", maxLines = 1, fontSize = 11.sp) }
+                                            } else {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        ambientTintEnabled = true
+                                                        persistSettings(nextAmbientTint = true)
+                                                    },
+                                                    modifier = Modifier.weight(1f),
+                                                ) { Text("Ambient Tint: OFF", maxLines = 1, fontSize = 11.sp) }
+                                            }
+                                            if (ambientSyncVisualizer) {
+                                                Button(
+                                                    onClick = {
+                                                        ambientSyncVisualizer = false
+                                                        persistSettings(nextAmbientSync = false)
+                                                    },
+                                                    enabled = ambientTintEnabled,
+                                                    colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.secondary),
+                                                    modifier = Modifier.weight(1f),
+                                                ) { Text("Sync Visualizer: ON", maxLines = 1, fontSize = 11.sp) }
+                                            } else {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        ambientSyncVisualizer = true
+                                                        persistSettings(nextAmbientSync = true)
+                                                    },
+                                                    enabled = ambientTintEnabled,
+                                                    modifier = Modifier.weight(1f),
+                                                ) { Text("Sync Visualizer: OFF", maxLines = 1, fontSize = 11.sp) }
+                                            }
+                                        }
+                                        if (ambientColors != null) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(16.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(ambientColors.primarySrgb))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(16.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(ambientColors.secondarySrgb))
+                                                        .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape),
+                                                )
+                                                Text(
+                                                    text = when {
+                                                        isGoogleTheme -> "Album art detected (overridden by Google Theme)"
+                                                        ambientTintEnabled && ambientSyncVisualizer -> "Tinting lyrics, HUD, wash & visualizer from album art"
+                                                        ambientTintEnabled -> "Tinting lyrics, HUD & background wash from album art"
+                                                        else -> "Album art colors ready (ambient tinting disabled)"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF94A3B8),
+                                                )
                                             }
                                         }
 
@@ -709,6 +1210,19 @@ fun AuralisApp(
                                         }
 
                                         Text("Color", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                        if (isGoogleTheme) {
+                                            Text(
+                                                text = "Google Theme active — picking a swatch or RGB slider switches back to Custom.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF94A3B8),
+                                            )
+                                        } else if (ambientTintEnabled && ambientSyncVisualizer && ambientColors != null) {
+                                            Text(
+                                                text = "Synced to album art — picking a swatch or RGB slider switches back to manual color.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF94A3B8),
+                                            )
+                                        }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -727,7 +1241,11 @@ fun AuralisApp(
                                                         )
                                                         .clickable {
                                                             val glow = rgb.map { (it * 0.78f).coerceIn(0f, 1f) }
-                                                            updateParams(params.copy(color = rgb, glowColor = glow))
+                                                            updateParams(
+                                                                params.copy(color = rgb, glowColor = glow),
+                                                                nextColorTheme = ColorThemeMode.CUSTOM,
+                                                                nextAmbientSync = false,
+                                                            )
                                                         },
                                                 )
                                             }
@@ -737,15 +1255,27 @@ fun AuralisApp(
                                         val curB = params.color.getOrElse(2) { 1.0f }.coerceIn(0f, 1f)
                                         ParamSlider("Red", curR, 0f..1f) { r ->
                                             val next = listOf(r, curG, curB)
-                                            updateParams(params.copy(color = next, glowColor = next.map { it * 0.78f }))
+                                            updateParams(
+                                                params.copy(color = next, glowColor = next.map { it * 0.78f }),
+                                                nextColorTheme = ColorThemeMode.CUSTOM,
+                                                nextAmbientSync = false,
+                                            )
                                         }
                                         ParamSlider("Green", curG, 0f..1f) { g ->
                                             val next = listOf(curR, g, curB)
-                                            updateParams(params.copy(color = next, glowColor = next.map { it * 0.78f }))
+                                            updateParams(
+                                                params.copy(color = next, glowColor = next.map { it * 0.78f }),
+                                                nextColorTheme = ColorThemeMode.CUSTOM,
+                                                nextAmbientSync = false,
+                                            )
                                         }
                                         ParamSlider("Blue", curB, 0f..1f) { b ->
                                             val next = listOf(curR, curG, b)
-                                            updateParams(params.copy(color = next, glowColor = next.map { it * 0.78f }))
+                                            updateParams(
+                                                params.copy(color = next, glowColor = next.map { it * 0.78f }),
+                                                nextColorTheme = ColorThemeMode.CUSTOM,
+                                                nextAmbientSync = false,
+                                            )
                                         }
 
                                         Text("Presets", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
@@ -901,7 +1431,18 @@ fun AuralisApp(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                     ) {
                                                         OutlinedButton(
-                                                            onClick = { updateParams(preset.params) },
+                                                            onClick = {
+                                                                val nextTheme = if (preset.params.colorTheme == ColorThemeMode.GOOGLE.themeId) {
+                                                                    ColorThemeMode.GOOGLE
+                                                                } else {
+                                                                    ColorThemeMode.CUSTOM
+                                                                }
+                                                                updateParams(
+                                                                    preset.params,
+                                                                    nextColorTheme = nextTheme,
+                                                                    nextAmbientSync = false,
+                                                                )
+                                                            },
                                                             modifier = Modifier.weight(1f),
                                                         ) {
                                                             Text(preset.name, maxLines = 1, fontSize = 12.sp)
@@ -954,7 +1495,16 @@ fun AuralisApp(
                                                             }.getOrNull()
                                                             if (parsed != null) {
                                                                 val safe = parsed.sanitized()
-                                                                updateParams(safe)
+                                                                val nextTheme = if (safe.colorTheme == ColorThemeMode.GOOGLE.themeId) {
+                                                                    ColorThemeMode.GOOGLE
+                                                                } else {
+                                                                    ColorThemeMode.CUSTOM
+                                                                }
+                                                                updateParams(
+                                                                    safe,
+                                                                    nextColorTheme = nextTheme,
+                                                                    nextAmbientSync = false,
+                                                                )
                                                                 presetJsonStatus = if (safe == parsed) {
                                                                     "Imported and applied preset JSON."
                                                                 } else {
@@ -1016,6 +1566,40 @@ fun AuralisApp(
                                                         modifier = Modifier.weight(1f),
                                                     ) { Text(style.label, maxLines = 1, fontSize = 11.sp) }
                                                 }
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val next = !ambientTintEnabled
+                                                    ambientTintEnabled = next
+                                                    persistSettings(nextAmbientTint = next)
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text(
+                                                    if (ambientTintEnabled) "Ambient Tint: ON" else "Ambient Tint: OFF",
+                                                    maxLines = 1,
+                                                    fontSize = 11.sp,
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val next = !ambientSyncVisualizer
+                                                    ambientSyncVisualizer = next
+                                                    persistSettings(nextAmbientSync = next)
+                                                },
+                                                enabled = ambientTintEnabled,
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text(
+                                                    if (ambientSyncVisualizer) "Sync Viz: ON" else "Sync Viz: OFF",
+                                                    maxLines = 1,
+                                                    fontSize = 11.sp,
+                                                )
                                             }
                                         }
                                         LabeledSlider(
@@ -1121,6 +1705,9 @@ private fun LyricsOverlayStage(
     fontScale: Float,
     lyricsStyle: LyricsStyle,
     accentColor: Color,
+    isGoogleTheme: Boolean,
+    googlePhase: Float,
+    ambientTintActive: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1240,6 +1827,9 @@ private fun LyricsOverlayStage(
                                     accentColor = accentColor,
                                     fontScale = fontScale,
                                     style = lyricsStyle,
+                                    isGoogleTheme = isGoogleTheme,
+                                    googlePhase = googlePhase,
+                                    ambientTintActive = ambientTintActive,
                                     onSeek = onSeek,
                                 )
                             } else {
@@ -1249,7 +1839,7 @@ private fun LyricsOverlayStage(
                                         fontSize = (16f * fontScale).sp,
                                         lineHeight = (22f * fontScale).sp,
                                     ),
-                                    color = Color(0xFFE2E8F0),
+                                    color = if (ambientTintActive) lerp(Color(0xFFE2E8F0), accentColor, 0.14f) else Color(0xFFE2E8F0),
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1286,6 +1876,9 @@ private fun ActiveLyricLine(
     accentColor: Color,
     fontScale: Float,
     style: LyricsStyle,
+    isGoogleTheme: Boolean,
+    googlePhase: Float,
+    ambientTintActive: Boolean,
     onSeek: (Long) -> Unit,
 ) {
     val lineDuration = (line.endTimeMs - line.timestampMs).coerceAtLeast(1L)
@@ -1300,24 +1893,32 @@ private fun ActiveLyricLine(
             .fillMaxWidth()
             .clip(pillShape)
             .background(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color(0xFF0E121B).copy(alpha = 0.58f),
-                        accentColor.copy(alpha = 0.22f + lineProgress * 0.14f),
-                        Color(0xFF0E121B).copy(alpha = 0.58f),
-                    ),
-                ),
+                brush = if (isGoogleTheme) {
+                    googleRainbowBrush(googlePhase, alpha = 0.22f + lineProgress * 0.10f)
+                } else {
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0xFF0E121B).copy(alpha = 0.58f),
+                            accentColor.copy(alpha = if (ambientTintActive) 0.28f + lineProgress * 0.14f else 0.22f + lineProgress * 0.14f),
+                            Color(0xFF0E121B).copy(alpha = 0.58f),
+                        ),
+                    )
+                },
                 shape = pillShape,
             )
             .border(
-                width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.46f),
-                        accentColor.copy(alpha = 0.28f),
-                        Color.White.copy(alpha = 0.10f),
-                    ),
-                ),
+                width = if (isGoogleTheme) 1.5.dp else 1.dp,
+                brush = if (isGoogleTheme) {
+                    googleRainbowBrush(googlePhase + 0.1f, alpha = 0.85f)
+                } else {
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.46f),
+                            accentColor.copy(alpha = if (ambientTintActive) 0.48f else 0.28f),
+                            Color.White.copy(alpha = 0.10f),
+                        ),
+                    )
+                },
                 shape = pillShape,
             )
             .clickable { onSeek(line.timestampMs) }
@@ -1328,12 +1929,16 @@ private fun ActiveLyricLine(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        accentColor.copy(alpha = 0.18f + lineProgress * 0.10f),
-                        Color.Transparent,
-                    ),
-                ),
+                brush = if (isGoogleTheme) {
+                    googleRainbowBrush(googlePhase, alpha = 0.18f + lineProgress * 0.10f)
+                } else {
+                    Brush.radialGradient(
+                        colors = listOf(
+                            accentColor.copy(alpha = 0.18f + lineProgress * 0.10f),
+                            Color.Transparent,
+                        ),
+                    )
+                },
             )
             .clickable { onSeek(line.timestampMs) }
             .padding(horizontal = 18.dp, vertical = 12.dp)
@@ -1343,6 +1948,13 @@ private fun ActiveLyricLine(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(Color.Black.copy(alpha = 0.34f))
+            .then(
+                if (isGoogleTheme) {
+                    Modifier.border(1.dp, googleRainbowBrush(googlePhase, 0.55f), RoundedCornerShape(14.dp))
+                } else {
+                    Modifier
+                },
+            )
             .clickable { onSeek(line.timestampMs) }
             .padding(horizontal = 20.dp, vertical = 12.dp)
     }
@@ -1359,7 +1971,11 @@ private fun ActiveLyricLine(
                     lineHeight = activeLineHeight,
                 ),
                 fontWeight = FontWeight.Bold,
-                color = if (style == LyricsStyle.MINIMAL_GLOW) lerp(Color.White, accentColor, 0.25f) else Color.White,
+                color = when {
+                    isGoogleTheme -> lerp(Color.White, googleColorAt(googlePhase), 0.25f)
+                    style == LyricsStyle.MINIMAL_GLOW || ambientTintActive -> lerp(Color.White, accentColor, 0.22f)
+                    else -> Color.White
+                },
                 textAlign = TextAlign.Center,
             )
         } else {
@@ -1368,7 +1984,7 @@ private fun ActiveLyricLine(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                line.words.forEach { word ->
+                line.words.forEachIndexed { wordIdx, word ->
                     val isWordActive = positionMs >= word.startTimeMs && positionMs < word.endTimeMs
                     val isWordDone = positionMs >= word.endTimeMs
                     val lift by animateDpAsState(
@@ -1388,7 +2004,21 @@ private fun ActiveLyricLine(
                         animationSpec = tween(durationMillis = 120),
                     )
                     val wordColor = when {
-                        isWordActive && style == LyricsStyle.MINIMAL_GLOW -> lerp(Color.White, accentColor, 0.42f)
+                        isWordActive && isGoogleTheme -> lerp(
+                            Color.White,
+                            googleColorAt(googlePhase + wordIdx * 0.14f),
+                            0.55f,
+                        )
+                        isWordDone && isGoogleTheme -> lerp(
+                            Color.White,
+                            googleColorAt(googlePhase + wordIdx * 0.14f),
+                            0.22f,
+                        )
+                        isWordActive && (style == LyricsStyle.MINIMAL_GLOW || ambientTintActive) -> lerp(
+                            Color.White,
+                            accentColor,
+                            if (style == LyricsStyle.MINIMAL_GLOW) 0.42f else 0.24f,
+                        )
                         isWordDone -> Color.White
                         isWordActive -> Color.White
                         else -> Color.White.copy(alpha = if (style == LyricsStyle.CLASSIC) 0.45f else 0.36f)
@@ -1421,6 +2051,8 @@ private fun CompactPlaybackHud(
     track: TrackInfo,
     positionMs: Long,
     accentColor: Color,
+    isGoogleTheme: Boolean,
+    googlePhase: Float,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -1448,7 +2080,13 @@ private fun CompactPlaybackHud(
             .fillMaxWidth()
             .clip(shape)
             .background(Color(0xDD0C1220))
-            .border(1.dp, accentColor.copy(alpha = 0.45f), shape)
+            .then(
+                if (isGoogleTheme) {
+                    Modifier.border(1.5.dp, googleRainbowBrush(googlePhase, 0.75f), shape)
+                } else {
+                    Modifier.border(1.dp, accentColor.copy(alpha = 0.45f), shape)
+                },
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

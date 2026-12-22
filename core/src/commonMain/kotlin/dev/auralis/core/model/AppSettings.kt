@@ -21,6 +21,37 @@ enum class LyricsStyle(val label: String) {
 }
 
 @Serializable
+enum class BackgroundMode(val label: String) {
+    @SerialName("shader")
+    SHADER("Shader"),
+
+    @SerialName("image")
+    IMAGE("Image / GIF"),
+
+    @SerialName("solid_color")
+    SOLID_COLOR("Solid Color");
+
+    companion object {
+        fun fromName(name: String): BackgroundMode =
+            entries.firstOrNull { it.name == name } ?: SHADER
+    }
+}
+
+@Serializable
+enum class ColorThemeMode(val label: String, val themeId: Int) {
+    @SerialName("custom")
+    CUSTOM("Custom", 0),
+
+    @SerialName("google")
+    GOOGLE("Google Theme", 1);
+
+    companion object {
+        fun fromName(name: String): ColorThemeMode =
+            entries.firstOrNull { it.name == name } ?: CUSTOM
+    }
+}
+
+@Serializable
 data class NamedPreset(
     val name: String,
     val params: NcsParams,
@@ -53,6 +84,12 @@ data class AppSettings(
     @SerialName("overlay_edge_bottom") val overlayEdgeBottom: Boolean = true,
     @SerialName("overlay_edge_left") val overlayEdgeLeft: Boolean = true,
     @SerialName("overlay_edge_right") val overlayEdgeRight: Boolean = true,
+    @SerialName("ambient_tint_enabled") val ambientTintEnabled: Boolean = true,
+    @SerialName("ambient_sync_visualizer") val ambientSyncVisualizer: Boolean = false,
+    @SerialName("background_mode") val backgroundModeName: String = BackgroundMode.SHADER.name,
+    @SerialName("background_image_path") val backgroundImagePath: String = "",
+    @SerialName("background_color") val backgroundColor: List<Float> = listOf(0.02f, 0.03f, 0.06f),
+    @SerialName("color_theme") val colorThemeName: String = ColorThemeMode.CUSTOM.name,
 ) {
     fun overlayEdges(): OverlayEdges = OverlayEdges(
         top = overlayEdgeTop,

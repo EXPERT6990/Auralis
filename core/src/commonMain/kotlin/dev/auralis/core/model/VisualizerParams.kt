@@ -76,6 +76,8 @@ data class NcsParams(
     @SerialName("max_fps") val maxFps: Int = 60,
     /** 0 = NCS Sphere, 1 = Fluid Edge, 2 = Sphere + Fluid Edge. */
     @SerialName("visualizer_style") val visualizerStyle: Int = 2,
+    /** 0 = Custom / Default, 1 = Google Theme (dynamic rainbow palette). */
+    @SerialName("color_theme") val colorTheme: Int = 0,
 ) {
     /**
      * Normalizes imported or untrusted presets so fixed-size Rust arrays (`[f32; 3]`, `[f32; 4]`)
@@ -135,6 +137,7 @@ data class NcsParams(
             flow = cleanList(flow, d.flow, -2.0f, 2.0f),
             maxFps = if (maxFps <= 0) 0 else maxFps.coerceIn(15, 240),
             visualizerStyle = visualizerStyle.coerceIn(0, 2),
+            colorTheme = colorTheme.coerceIn(0, 1),
         )
     }
 

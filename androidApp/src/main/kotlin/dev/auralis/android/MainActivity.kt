@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.viewinterop.AndroidView
@@ -23,17 +24,23 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
 import dev.auralis.android.audio.AudioPlaybackCaptureService
 import dev.auralis.android.media.AndroidMediaSessionBridge
 import dev.auralis.android.overlay.FluidEdgeOverlayService
 import dev.auralis.android.overlay.FluidEdgeOverlayState
+import dev.auralis.core.model.BackgroundMode
+import dev.auralis.core.model.ColorThemeMode
 import dev.auralis.core.model.LyricsStyle
 import dev.auralis.core.model.NcsParams
 import dev.auralis.core.model.OverlayEdges
 import dev.auralis.core.model.PresetId
 import dev.auralis.ui.AuralisApp
 import dev.auralis.ui.DisplayMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var hasNotificationAccess by mutableStateOf(false)
@@ -47,6 +54,25 @@ class MainActivity : ComponentActivity() {
     private var latestOverlayEdges: OverlayEdges = OverlayEdges()
     private var latestIsPlaying: Boolean = false
     private var latestDisplayMode by mutableStateOf(DisplayMode.LYRICS_AND_VISUALIZER)
+    private var latestBackgroundMode by mutableStateOf(BackgroundMode.SHADER)
+    private var pickedBgPath by mutableStateOf<String?>(null)
+    private var pickedBgNonce by mutableIntStateOf(0)
+
+    private val pickBackgroundLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val copied = withContext(Dispatchers.IO) {
+                    copyPickedBackgroundMedia(applicationContext, uri)
+                }
+                if (copied != null) {
+                    pickedBgPath = copied
+                    pickedBgNonce += 1
+                }
+            }
+        }
+    }
 
     private val requestAudioCapturePermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -79,15 +105,23 @@ class MainActivity : ComponentActivity() {
         enableImmersiveFullscreen()
 
         val savedSettings = AndroidSettingsStore.load(this)
-        latestParams = savedSettings.params
         val savedDisplayMode = DisplayMode.entries.firstOrNull { it.name == savedSettings.displayModeName }
             ?: DisplayMode.LYRICS_AND_VISUALIZER
         latestDisplayMode = savedDisplayMode
+        val savedBackgroundMode = BackgroundMode.fromName(savedSettings.backgroundModeName)
+        latestBackgroundMode = savedBackgroundMode
+        val savedColorTheme = ColorThemeMode.fromName(savedSettings.colorThemeName)
+        latestParams = savedSettings.params.copy(colorTheme = savedColorTheme.themeId)
         val savedPreset = PresetId.entries.firstOrNull { it.name == savedSettings.selectedPresetName }
             ?: PresetId.FLUID_EDGE
         val savedLyricsStyle = LyricsStyle.fromName(savedSettings.lyricsStyleName)
         val savedOverlayEdges = savedSettings.overlayEdges()
         latestOverlayEdges = savedOverlayEdges
+        FluidEdgeOverlayState.updateColor(
+            latestParams.color,
+            latestParams.glowIntensity,
+            googleTheme = latestParams.colorTheme == ColorThemeMode.GOOGLE.themeId,
+        )
         FluidEdgeOverlayState.updateEdges(
             savedOverlayEdges.top,
             savedOverlayEdges.bottom,
@@ -126,9 +160,23 @@ class MainActivity : ComponentActivity() {
                 initialLyricsStyle = savedLyricsStyle,
                 initialCustomPresets = savedSettings.customPresets,
                 initialOverlayEdges = savedOverlayEdges,
+                initialAmbientTintEnabled = savedSettings.ambientTintEnabled,
+                initialAmbientSyncVisualizer = savedSettings.ambientSyncVisualizer,
+                initialBackgroundMode = savedBackgroundMode,
+                initialBackgroundImagePath = savedSettings.backgroundImagePath,
+                initialBackgroundColor = savedSettings.backgroundColor,
+                initialColorTheme = savedColorTheme,
+                pickedBackgroundImagePath = pickedBgPath,
+                pickedBackgroundImageNonce = pickedBgNonce,
                 mediaBridge = AndroidMediaSessionBridge,
                 lyricsCacheStore = lyricsCacheStore,
-                nativeStatus = "$versionPrefix • ${if (latestDisplayMode == DisplayMode.LYRICS_ONLY) "GPU paused (Lyrics Only)" else gpuStatus}",
+                nativeStatus = "$versionPrefix • ${
+                    when {
+                        latestDisplayMode == DisplayMode.LYRICS_ONLY -> "GPU paused (Lyrics Only)"
+                        latestBackgroundMode != BackgroundMode.SHADER -> "GPU paused (${latestBackgroundMode.label})"
+                        else -> gpuStatus
+                    }
+                }",
                 bannerMessage = if (!hasNotificationAccess) {
                     "Grant Notification Access for live song sync"
                 } else {
@@ -152,16 +200,17 @@ class MainActivity : ComponentActivity() {
                 },
                 onDisplayModeChanged = { mode ->
                     latestDisplayMode = mode
-                    if (mode == DisplayMode.LYRICS_ONLY) {
-                        stopNativeSurface()
-                        gpuStatus = "GPU paused (Lyrics Only)"
-                    } else if (nativeHandle == 0L) {
-                        gpuStatus = "Initializing GPU..."
-                        val view = activeSurfaceView
-                        if (view != null && view.holder.surface.isValid) {
-                            startNativeSurface(view, view.holder)
-                        }
-                    }
+                    syncNativeSurfaceState()
+                },
+                onBackgroundModeChanged = { mode ->
+                    latestBackgroundMode = mode
+                    syncNativeSurfaceState()
+                },
+                onPickBackgroundImage = {
+                    pickBackgroundLauncher.launch(arrayOf("image/*"))
+                },
+                backgroundImageSlot = { path, modifier ->
+                    AndroidBackgroundMedia(path = path, modifier = modifier)
                 },
                 overlayEnabled = overlayRunning,
                 overlayStatus = if (!Settings.canDrawOverlays(this)) {
@@ -178,7 +227,11 @@ class MainActivity : ComponentActivity() {
                 },
                 onParamsChanged = { next ->
                     latestParams = next
-                    FluidEdgeOverlayState.updateColor(next.color, next.glowIntensity)
+                    FluidEdgeOverlayState.updateColor(
+                        next.color,
+                        next.glowIntensity,
+                        googleTheme = next.colorTheme == ColorThemeMode.GOOGLE.themeId,
+                    )
                     NativeVisualizerBridge.updateParams(nativeHandle, next)
                 },
                 onAppSettingsChanged = { settings ->
@@ -202,7 +255,7 @@ class MainActivity : ComponentActivity() {
                                         width: Int,
                                         height: Int,
                                     ) {
-                                        if (nativeHandle == 0L && latestDisplayMode != DisplayMode.LYRICS_ONLY) {
+                                        if (nativeHandle == 0L && shouldRunNativeSurface()) {
                                             activeSurfaceView = this@apply
                                             startNativeSurface(this@apply, holder)
                                         } else {
@@ -279,8 +332,28 @@ class MainActivity : ComponentActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
+    private fun shouldRunNativeSurface(): Boolean =
+        latestDisplayMode != DisplayMode.LYRICS_ONLY && latestBackgroundMode == BackgroundMode.SHADER
+
+    private fun syncNativeSurfaceState() {
+        if (!shouldRunNativeSurface()) {
+            stopNativeSurface()
+            gpuStatus = if (latestDisplayMode == DisplayMode.LYRICS_ONLY) {
+                "GPU paused (Lyrics Only)"
+            } else {
+                "GPU paused (${latestBackgroundMode.label})"
+            }
+        } else if (nativeHandle == 0L) {
+            gpuStatus = "Initializing GPU..."
+            val view = activeSurfaceView
+            if (view != null && view.holder.surface.isValid) {
+                startNativeSurface(view, view.holder)
+            }
+        }
+    }
+
     private fun startNativeSurface(view: SurfaceView, holder: SurfaceHolder) {
-        if (latestDisplayMode == DisplayMode.LYRICS_ONLY) return
+        if (!shouldRunNativeSurface()) return
         if (!holder.surface.isValid) return
         stopNativeSurface()
         val handle = NativeVisualizerBridge.startSurface(
@@ -311,7 +384,11 @@ class MainActivity : ComponentActivity() {
         }
         captureRunning = AudioPlaybackCaptureService.isRunning
         overlayRunning = FluidEdgeOverlayState.isRunning
-        FluidEdgeOverlayState.updateColor(latestParams.color, latestParams.glowIntensity)
+        FluidEdgeOverlayState.updateColor(
+            latestParams.color,
+            latestParams.glowIntensity,
+            googleTheme = latestParams.colorTheme == ColorThemeMode.GOOGLE.themeId,
+        )
         FluidEdgeOverlayState.updateEdges(
             latestOverlayEdges.top,
             latestOverlayEdges.bottom,
@@ -336,7 +413,11 @@ class MainActivity : ComponentActivity() {
             startService(stopIntent)
             overlayRunning = false
         } else {
-            FluidEdgeOverlayState.updateColor(latestParams.color, latestParams.glowIntensity)
+            FluidEdgeOverlayState.updateColor(
+                latestParams.color,
+                latestParams.glowIntensity,
+                googleTheme = latestParams.colorTheme == ColorThemeMode.GOOGLE.themeId,
+            )
             FluidEdgeOverlayState.updateEdges(
                 latestOverlayEdges.top,
                 latestOverlayEdges.bottom,

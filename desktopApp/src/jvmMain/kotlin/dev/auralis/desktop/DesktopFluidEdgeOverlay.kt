@@ -36,9 +36,10 @@ class DesktopFluidEdgeOverlay {
         energy: Float,
         isPlaying: Boolean,
         edges: OverlayEdges,
+        colorTheme: Int = 0,
     ): Boolean = synchronized(lock) {
         if (process?.isAlive == true) {
-            writeStateLocked(r, g, b, glow, energy, isPlaying, edges)
+            writeStateLocked(r, g, b, glow, energy, isPlaying, edges, colorTheme)
             return true
         }
         val bin = findBinary() ?: return false
@@ -52,7 +53,7 @@ class DesktopFluidEdgeOverlay {
             val proc = pb.start()
             process = proc
             writer = BufferedWriter(OutputStreamWriter(proc.outputStream, Charsets.UTF_8))
-            writeStateLocked(r, g, b, glow, energy, isPlaying, edges)
+            writeStateLocked(r, g, b, glow, energy, isPlaying, edges, colorTheme)
             val exitedEarly = proc.waitFor(150L, java.util.concurrent.TimeUnit.MILLISECONDS)
             if (exitedEarly) {
                 stopLocked()
@@ -73,10 +74,11 @@ class DesktopFluidEdgeOverlay {
         energy: Float,
         isPlaying: Boolean,
         edges: OverlayEdges,
+        colorTheme: Int = 0,
     ) {
         synchronized(lock) {
             if (process?.isAlive != true) return
-            writeStateLocked(r, g, b, glow, energy, isPlaying, edges)
+            writeStateLocked(r, g, b, glow, energy, isPlaying, edges, colorTheme)
         }
     }
 
@@ -94,11 +96,12 @@ class DesktopFluidEdgeOverlay {
         energy: Float,
         isPlaying: Boolean,
         edges: OverlayEdges,
+        colorTheme: Int,
     ) {
         val out = writer ?: return
         val line = String.format(
             Locale.US,
-            "state %.4f %.4f %.4f %.4f %.4f %d %d %d %d %d\n",
+            "state %.4f %.4f %.4f %.4f %.4f %d %d %d %d %d %d\n",
             r.coerceIn(0f, 1f),
             g.coerceIn(0f, 1f),
             b.coerceIn(0f, 1f),
@@ -109,6 +112,7 @@ class DesktopFluidEdgeOverlay {
             if (edges.bottom) 1 else 0,
             if (edges.left) 1 else 0,
             if (edges.right) 1 else 0,
+            if (colorTheme == 1) 1 else 0,
         )
         runCatching {
             out.write(line)

@@ -17,6 +17,7 @@ class VisualizerParamsTest {
         assertTrue(encoded.contains("\"radial_displacement\""), "missing radial_displacement")
         assertTrue(encoded.contains("\"visualizer_style\""), "missing visualizer_style")
         assertTrue(encoded.contains("\"max_fps\""), "missing max_fps")
+        assertTrue(encoded.contains("\"color_theme\""), "missing color_theme")
     }
 
     @Test
@@ -37,6 +38,7 @@ class VisualizerParamsTest {
             complexity = 0,
             glowBlendMode = 7,
             visualizerStyle = -3,
+            colorTheme = 9,
             maxFps = -60,
             minVal = 2.0f,
             maxVal = 1.0f,
@@ -58,6 +60,7 @@ class VisualizerParamsTest {
         assertEquals(1, broken.complexity)
         assertEquals(1, broken.glowBlendMode)
         assertEquals(0, broken.visualizerStyle)
+        assertEquals(1, broken.colorTheme)
         assertEquals(0, broken.maxFps)
         assertTrue(broken.maxVal >= broken.minVal)
     }

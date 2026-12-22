@@ -31,6 +31,12 @@ class AppSettingsTest {
         assertEquals(LyricsStyle.LIQUID_CRYSTAL.name, decoded.lyricsStyleName)
         assertTrue(decoded.customPresets.isEmpty())
         assertEquals(OverlayEdges(), decoded.overlayEdges())
+        assertTrue(decoded.ambientTintEnabled)
+        assertEquals(false, decoded.ambientSyncVisualizer)
+        assertEquals(BackgroundMode.SHADER.name, decoded.backgroundModeName)
+        assertEquals("", decoded.backgroundImagePath)
+        assertEquals(3, decoded.backgroundColor.size)
+        assertEquals(ColorThemeMode.CUSTOM.name, decoded.colorThemeName)
     }
 
     @Test
@@ -52,6 +58,12 @@ class AppSettingsTest {
             overlayEdgeBottom = false,
             overlayEdgeLeft = true,
             overlayEdgeRight = false,
+            ambientTintEnabled = false,
+            ambientSyncVisualizer = true,
+            backgroundModeName = BackgroundMode.IMAGE.name,
+            backgroundImagePath = "/tmp/bg.gif",
+            backgroundColor = listOf(0.1f, 0.2f, 0.3f),
+            colorThemeName = ColorThemeMode.GOOGLE.name,
         )
 
         val encoded = json.encodeToString(original)
@@ -63,11 +75,21 @@ class AppSettingsTest {
         assertTrue(encoded.contains("\"overlay_edge_bottom\""))
         assertTrue(encoded.contains("\"overlay_edge_left\""))
         assertTrue(encoded.contains("\"overlay_edge_right\""))
+        assertTrue(encoded.contains("\"ambient_tint_enabled\""))
+        assertTrue(encoded.contains("\"ambient_sync_visualizer\""))
+        assertTrue(encoded.contains("\"background_mode\""))
+        assertTrue(encoded.contains("\"background_image_path\""))
+        assertTrue(encoded.contains("\"background_color\""))
+        assertTrue(encoded.contains("\"color_theme\""))
 
         val decoded = json.decodeFromString<AppSettings>(encoded)
         assertEquals(original, decoded)
         assertEquals(OverlayEdges(top = true, bottom = false, left = true, right = false), decoded.overlayEdges())
         assertEquals(LyricsStyle.MINIMAL_GLOW, LyricsStyle.fromName(decoded.lyricsStyleName))
         assertEquals(LyricsStyle.LIQUID_CRYSTAL, LyricsStyle.fromName("UNKNOWN_STYLE"))
+        assertEquals(BackgroundMode.IMAGE, BackgroundMode.fromName(decoded.backgroundModeName))
+        assertEquals(BackgroundMode.SHADER, BackgroundMode.fromName("UNKNOWN_BG"))
+        assertEquals(ColorThemeMode.GOOGLE, ColorThemeMode.fromName(decoded.colorThemeName))
+        assertEquals(ColorThemeMode.CUSTOM, ColorThemeMode.fromName("UNKNOWN_THEME"))
     }
 }

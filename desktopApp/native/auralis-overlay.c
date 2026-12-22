@@ -21,6 +21,7 @@ typedef struct {
     gboolean edge_bottom;
     gboolean edge_left;
     gboolean edge_right;
+    int color_theme;
     gboolean dirty;
     gint64 start_us;
     GtkWidget *drawing_area;
@@ -87,6 +88,67 @@ static void draw_edge_gradient(
     cairo_pattern_destroy(pat);
 }
 
+static void google_color_at(double phase, double *r, double *g, double *b) {
+    /* Cyclic Google palette: Blue (#4285F4), Red (#EA4335), Yellow (#FBBC05), Green (#34A853). */
+    static const double palette[4][3] = {
+        {0.259, 0.522, 0.957},
+        {0.918, 0.263, 0.208},
+        {0.984, 0.737, 0.020},
+        {0.204, 0.659, 0.325},
+    };
+    double p = fmod(phase, 1.0);
+    if (p < 0.0) p += 1.0;
+    double scaled = p * 4.0;
+    int i0 = ((int)floor(scaled)) % 4;
+    int i1 = (i0 + 1) % 4;
+    double t = scaled - floor(scaled);
+    double s = t * t * (3.0 - 2.0 * t);
+    *r = palette[i0][0] + (palette[i1][0] - palette[i0][0]) * s;
+    *g = palette[i0][1] + (palette[i1][1] - palette[i0][1]) * s;
+    *b = palette[i0][2] + (palette[i1][2] - palette[i0][2]) * s;
+}
+
+static void draw_google_edge_gradient(
+    cairo_t *cr,
+    double fade_x0,
+    double fade_y0,
+    double fade_x1,
+    double fade_y1,
+    double span_x0,
+    double span_y0,
+    double span_x1,
+    double span_y1,
+    double rx,
+    double ry,
+    double rw,
+    double rh,
+    double phase,
+    double alpha
+) {
+    cairo_pattern_t *rainbow = cairo_pattern_create_linear(span_x0, span_y0, span_x1, span_y1);
+    const int stops = 8;
+    for (int i = 0; i <= stops; i++) {
+        double pos = (double)i / (double)stops;
+        double rr = 0.0, gg = 0.0, bb = 0.0;
+        google_color_at(phase + pos * 0.5, &rr, &gg, &bb);
+        cairo_pattern_add_color_stop_rgba(rainbow, pos, rr, gg, bb, 1.0);
+    }
+
+    cairo_pattern_t *mask = cairo_pattern_create_linear(fade_x0, fade_y0, fade_x1, fade_y1);
+    cairo_pattern_add_color_stop_rgba(mask, 0.0, 1.0, 1.0, 1.0, alpha);
+    cairo_pattern_add_color_stop_rgba(mask, 1.0, 1.0, 1.0, 1.0, 0.0);
+
+    cairo_save(cr);
+    cairo_rectangle(cr, rx, ry, rw, rh);
+    cairo_clip(cr);
+    cairo_set_source(cr, rainbow);
+    cairo_mask(cr, mask);
+    cairo_restore(cr);
+
+    cairo_pattern_destroy(mask);
+    cairo_pattern_destroy(rainbow);
+}
+
 static void on_draw(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer user_data) {
     (void)area;
     OverlayState *st = (OverlayState *)user_data;
@@ -117,7 +179,7 @@ static void on_draw(GtkDrawingArea *area, cairo_t *cr, int width, int height, gp
     if (glow < 0.2) glow = 0.2;
     if (glow > 1.6) glow = 1.6;
 
-    double alpha = (0.14 + e * 0.55) * glow;
+    double alpha = (st->color_theme == 1 ? 0.24 + e * 0.52 : 0.14 + e * 0.55) * glow;
     if (alpha > 0.85) alpha = 0.85;
     if (alpha <= 0.002) {
         return;
@@ -127,19 +189,36 @@ static void on_draw(GtkDrawingArea *area, cairo_t *cr, int width, int height, gp
     double h = (double)height;
     double min_dim = w < h ? w : h;
     double thickness = min_dim * (0.045 + e * 0.085);
+    double rainbow_phase = t * 0.14;
 
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    if (st->edge_top) {
-        draw_edge_gradient(cr, 0.0, 0.0, 0.0, thickness, 0.0, 0.0, w, thickness, st->r, st->g, st->b, alpha);
-    }
-    if (st->edge_bottom) {
-        draw_edge_gradient(cr, 0.0, h, 0.0, h - thickness, 0.0, h - thickness, w, thickness, st->r, st->g, st->b, alpha);
-    }
-    if (st->edge_left) {
-        draw_edge_gradient(cr, 0.0, 0.0, thickness, 0.0, 0.0, 0.0, thickness, h, st->r, st->g, st->b, alpha);
-    }
-    if (st->edge_right) {
-        draw_edge_gradient(cr, w, 0.0, w - thickness, 0.0, w - thickness, 0.0, thickness, h, st->r, st->g, st->b, alpha);
+    if (st->color_theme == 1) {
+        /* Seamless perimeter rainbow: each edge sweeps 0.5 of the cycle so all 4 corners match. */
+        if (st->edge_top) {
+            draw_google_edge_gradient(cr, 0.0, 0.0, 0.0, thickness, 0.0, 0.0, w, 0.0, 0.0, 0.0, w, thickness, rainbow_phase, alpha);
+        }
+        if (st->edge_right) {
+            draw_google_edge_gradient(cr, w, 0.0, w - thickness, 0.0, w, 0.0, w, h, w - thickness, 0.0, thickness, h, rainbow_phase + 0.5, alpha);
+        }
+        if (st->edge_bottom) {
+            draw_google_edge_gradient(cr, 0.0, h, 0.0, h - thickness, w, h, 0.0, h, 0.0, h - thickness, w, thickness, rainbow_phase, alpha);
+        }
+        if (st->edge_left) {
+            draw_google_edge_gradient(cr, 0.0, 0.0, thickness, 0.0, 0.0, h, 0.0, 0.0, 0.0, 0.0, thickness, h, rainbow_phase + 0.5, alpha);
+        }
+    } else {
+        if (st->edge_top) {
+            draw_edge_gradient(cr, 0.0, 0.0, 0.0, thickness, 0.0, 0.0, w, thickness, st->r, st->g, st->b, alpha);
+        }
+        if (st->edge_bottom) {
+            draw_edge_gradient(cr, 0.0, h, 0.0, h - thickness, 0.0, h - thickness, w, thickness, st->r, st->g, st->b, alpha);
+        }
+        if (st->edge_left) {
+            draw_edge_gradient(cr, 0.0, 0.0, thickness, 0.0, 0.0, 0.0, thickness, h, st->r, st->g, st->b, alpha);
+        }
+        if (st->edge_right) {
+            draw_edge_gradient(cr, w, 0.0, w - thickness, 0.0, w - thickness, 0.0, thickness, h, st->r, st->g, st->b, alpha);
+        }
     }
 }
 
@@ -150,7 +229,7 @@ static gboolean on_tick(gpointer user_data) {
     st->energy += (target - st->energy) * coeff;
 
     gboolean any_edge = st->edge_top || st->edge_bottom || st->edge_left || st->edge_right;
-    if (st->dirty || (st->playing && any_edge) || st->energy > 0.003) {
+    if (st->dirty || (any_edge && (st->playing || st->color_theme == 1)) || st->energy > 0.003) {
         if (st->drawing_area != NULL) {
             gtk_widget_queue_draw(st->drawing_area);
         }
@@ -167,13 +246,16 @@ static void handle_command_line(OverlayState *st, const char *line) {
         return;
     }
     double r = 0.0, g = 0.0, b = 0.0, glow = 1.0, energy = 0.0;
-    int playing = 0, top = 1, bottom = 1, left = 1, right = 1;
+    int playing = 0, top = 1, bottom = 1, left = 1, right = 1, theme = 0;
     int matched = sscanf(
         line,
-        "state %lf %lf %lf %lf %lf %d %d %d %d %d",
-        &r, &g, &b, &glow, &energy, &playing, &top, &bottom, &left, &right
+        "state %lf %lf %lf %lf %lf %d %d %d %d %d %d",
+        &r, &g, &b, &glow, &energy, &playing, &top, &bottom, &left, &right, &theme
     );
-    if (matched == 10) {
+    if (matched >= 10) {
+        if (!isfinite(r) || !isfinite(g) || !isfinite(b) || !isfinite(glow) || !isfinite(energy)) {
+            return;
+        }
         st->r = CLAMP(r, 0.0, 1.0);
         st->g = CLAMP(g, 0.0, 1.0);
         st->b = CLAMP(b, 0.0, 1.0);
@@ -184,6 +266,7 @@ static void handle_command_line(OverlayState *st, const char *line) {
         st->edge_bottom = bottom != 0;
         st->edge_left = left != 0;
         st->edge_right = right != 0;
+        st->color_theme = (matched >= 11 && theme == 1) ? 1 : 0;
         st->dirty = TRUE;
     }
 }

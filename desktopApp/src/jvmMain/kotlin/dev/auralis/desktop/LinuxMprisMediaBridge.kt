@@ -1,5 +1,7 @@
 package dev.auralis.desktop
 
+import dev.auralis.core.color.AlbumArtColorExtractor
+import dev.auralis.core.color.AmbientColors
 import dev.auralis.core.model.TrackInfo
 import dev.auralis.core.platform.MediaSessionBridge
 import dev.auralis.core.platform.monotonicTimeMs
@@ -13,9 +15,29 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.URI
+import java.net.URLDecoder
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import javax.imageio.ImageIO
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Codec
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.Data
+import org.jetbrains.skia.ImageInfo
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * Linux MPRIS2 (org.mpris.MediaPlayer2.Player) media bridge using `gdbus`.
@@ -28,10 +50,20 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _currentTrack = MutableStateFlow<TrackInfo?>(null)
     override val currentTrack: StateFlow<TrackInfo?> = _currentTrack.asStateFlow()
+    private val _ambientColors = MutableStateFlow<AmbientColors?>(null)
+    override val ambientColors: StateFlow<AmbientColors?> = _ambientColors.asStateFlow()
 
     private val stateLock = Any()
     private val listening = AtomicBoolean(false)
+    private val artGeneration = AtomicLong(0L)
     private var pollJob: Job? = null
+    private var lastArtKey: String? = null
+    private val artHttpClient: HttpClient by lazy {
+        HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build()
+    }
 
     private var lastTrackKey: String? = null
     private var lastReportedPosMs: Long = -1L
@@ -45,6 +77,7 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
     private data class QueriedPlayer(
         val busName: String,
         val trackId: String?,
+        val artUrl: String?,
         val track: TrackInfo,
     )
 
@@ -65,6 +98,11 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
         listening.set(false)
         pollJob?.cancel()
         pollJob = null
+        synchronized(stateLock) {
+            lastArtKey = null
+        }
+        artGeneration.incrementAndGet()
+        _ambientColors.value = null
     }
 
     override fun seekTo(positionMs: Long) {
@@ -159,7 +197,7 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
             }
         }
 
-        return synchronized(stateLock) {
+        val result = synchronized(stateLock) {
             val pick = selected
             if (pick == null) {
                 resetAnchor()
@@ -171,6 +209,166 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
                 activeTrackId = pick.trackId
                 stabiliseClock(pick.track)
             }
+        }
+        updateArtworkColors(selected?.artUrl, result)
+        return result
+    }
+
+    private fun updateArtworkColors(artUrl: String?, track: TrackInfo?) {
+        if (track == null || track.title.isBlank()) {
+            val changed = synchronized(stateLock) {
+                val prev = lastArtKey
+                lastArtKey = null
+                prev != null
+            }
+            if (changed) {
+                artGeneration.incrementAndGet()
+                _ambientColors.value = null
+            }
+            return
+        }
+        val cleanUrl = artUrl?.trim().orEmpty()
+        val key = "${track.artist}|${track.title}|$cleanUrl"
+        val shouldFetch = synchronized(stateLock) {
+            if (key == lastArtKey) {
+                false
+            } else {
+                lastArtKey = key
+                true
+            }
+        }
+        if (!shouldFetch) return
+        val gen = artGeneration.incrementAndGet()
+        if (cleanUrl.isEmpty()) {
+            _ambientColors.value = null
+            return
+        }
+        scope.launch {
+            val extracted = runCatching { extractAmbientColorsFromUrl(cleanUrl) }.getOrNull()
+            if (artGeneration.get() == gen && listening.get()) {
+                _ambientColors.value = extracted
+            }
+        }
+    }
+
+    private fun extractAmbientColorsFromUrl(url: String): AmbientColors? {
+        val rawBytes: ByteArray = when {
+            url.startsWith("file://", ignoreCase = true) -> {
+                val file = resolveLocalArtFile(url) ?: return null
+                if (!file.isFile || file.length() > MAX_ART_BYTES) return null
+                file.readBytes()
+            }
+            url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true) -> {
+                val req = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(6))
+                    .header("User-Agent", "Auralis/0.1")
+                    .GET()
+                    .build()
+                val resp = artHttpClient.send(req, HttpResponse.BodyHandlers.ofInputStream())
+                if (resp.statusCode() !in 200..299) {
+                    resp.body().close()
+                    return null
+                }
+                resp.body().use { readBoundedBytes(it, MAX_ART_BYTES) } ?: return null
+            }
+            else -> {
+                val file = File(url)
+                if (!file.isFile || file.length() > MAX_ART_BYTES) return null
+                file.readBytes()
+            }
+        }
+
+        val image = runCatching { ByteArrayInputStream(rawBytes).use { ImageIO.read(it) } }.getOrNull()
+        if (image != null && image.width > 0 && image.height > 0) {
+            val maxDim = 64
+            val scale = maxDim.toDouble() / max(image.width, image.height).coerceAtLeast(1)
+            val tw = (image.width * scale).toInt().coerceIn(1, maxDim)
+            val th = (image.height * scale).toInt().coerceIn(1, maxDim)
+            val scaled = BufferedImage(tw, th, BufferedImage.TYPE_INT_ARGB)
+            val g2 = scaled.createGraphics()
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+                g2.drawImage(image, 0, 0, tw, th, null)
+            } finally {
+                g2.dispose()
+            }
+            val pixels = scaled.getRGB(0, 0, tw, th, null, 0, tw)
+            return AlbumArtColorExtractor.extract(pixels)
+        }
+
+        // Zero-dep Skia fallback handles WebP and other formats unsupported by Linux ImageIO.
+        return extractAmbientColorsWithSkia(rawBytes)
+    }
+
+    private fun resolveLocalArtFile(fileUrl: String): File? {
+        runCatching { File(URI(fileUrl)) }.getOrNull()?.takeIf { it.isFile }?.let { return it }
+        val rawPath = fileUrl.substringAfter("://", missingDelimiterValue = "")
+            .substringBefore('#')
+            .substringBefore('?')
+        if (rawPath.isBlank()) return null
+        val decoded = runCatching { URLDecoder.decode(rawPath, Charsets.UTF_8.name()) }.getOrDefault(rawPath)
+        return File(decoded).takeIf { it.isFile } ?: File(rawPath).takeIf { it.isFile }
+    }
+
+    private fun readBoundedBytes(stream: java.io.InputStream, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8_192)
+        var total = 0
+        while (true) {
+            val n = stream.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun extractAmbientColorsWithSkia(bytes: ByteArray): AmbientColors? {
+        val data = runCatching { Data.makeFromBytes(bytes) }.getOrNull() ?: return null
+        val codec = runCatching { Codec.makeFromData(data) }.getOrNull()
+        if (codec == null) {
+            data.close()
+            return null
+        }
+        val bmp = Bitmap()
+        return try {
+            val w = codec.imageInfo.width
+            val h = codec.imageInfo.height
+            if (w <= 0 || h <= 0 || w > 8_192 || h > 8_192) return null
+            val info = ImageInfo(w, h, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
+            bmp.allocPixels(info)
+            codec.readPixels(bmp, 0)
+            val rgba = bmp.readPixels(info, w * 4, 0, 0) ?: return null
+            val maxDim = 64
+            val stepX = max(1, w / maxDim)
+            val stepY = max(1, h / maxDim)
+            val outW = (w + stepX - 1) / stepX
+            val outH = (h + stepY - 1) / stepY
+            val pixels = IntArray(outW * outH)
+            var idx = 0
+            var y = 0
+            while (y < h) {
+                var x = 0
+                while (x < w) {
+                    val off = (y * w + x) * 4
+                    val r = rgba[off].toInt() and 0xFF
+                    val g = rgba[off + 1].toInt() and 0xFF
+                    val b = rgba[off + 2].toInt() and 0xFF
+                    val a = rgba[off + 3].toInt() and 0xFF
+                    pixels[idx++] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                    x += stepX
+                }
+                y += stepY
+            }
+            AlbumArtColorExtractor.extract(pixels)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            val _b = runCatching { bmp.close() }
+            val _c = runCatching { codec.close() }
+            val _d = runCatching { data.close() }
         }
     }
 
@@ -290,10 +488,12 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
         val lengthUs = extractLongField(metaOut, "mpris:length") ?: 0L
         val posUs = extractSingleLong(posOut) ?: 0L
         val trackId = extractStringField(metaOut, "mpris:trackid")
+        val artUrl = extractStringField(metaOut, "mpris:artUrl")
 
         return QueriedPlayer(
             busName = busName,
             trackId = trackId,
+            artUrl = artUrl,
             track = TrackInfo(
                 title = title,
                 artist = artist,
@@ -349,5 +549,6 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
 
     companion object {
         private val BUS_NAME_REGEX = Regex("""org\.mpris\.MediaPlayer2\.[A-Za-z0-9_.\-]+""")
+        private const val MAX_ART_BYTES = 8 * 1024 * 1024
     }
 }
