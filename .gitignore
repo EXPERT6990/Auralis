@@ -22,3 +22,4 @@ desktopApp/native/auralis-overlay
 *.iml
 .DS_Store
 *~
+OUTPUTS/*
