@@ -16,6 +16,9 @@ interface MediaSessionBridge {
     fun start()
     fun stop()
     fun seekTo(positionMs: Long) {}
+    fun playPause() {}
+    fun skipNext() {}
+    fun skipPrevious() {}
 }
 
 /**

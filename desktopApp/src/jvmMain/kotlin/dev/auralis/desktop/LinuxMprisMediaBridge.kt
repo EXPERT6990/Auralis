@@ -29,6 +29,7 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
     private val _currentTrack = MutableStateFlow<TrackInfo?>(null)
     override val currentTrack: StateFlow<TrackInfo?> = _currentTrack.asStateFlow()
 
+    private val stateLock = Any()
     private val listening = AtomicBoolean(false)
     private var pollJob: Job? = null
 
@@ -38,17 +39,23 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
     private var lastAnchorMonoMs: Long = 0L
     private var lastIsPlaying: Boolean = false
     private var sawAdvancingPosition: Boolean = false
-    @Volatile
     private var activeBusName: String? = null
-    @Volatile
     private var activeTrackId: String? = null
+
+    private data class QueriedPlayer(
+        val busName: String,
+        val trackId: String?,
+        val track: TrackInfo,
+    )
 
     override fun start() {
         if (!listening.compareAndSet(false, true)) return
         pollJob = scope.launch {
             while (isActive && listening.get()) {
                 val track = pollActivePlayer()
-                _currentTrack.value = track
+                if (listening.get()) {
+                    _currentTrack.value = track
+                }
                 delay(if (track?.isPlaying == true) 400L else 1_200L)
             }
         }
@@ -61,19 +68,70 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
     }
 
     override fun seekTo(positionMs: Long) {
-        val bus = activeBusName ?: return
-        val trackId = activeTrackId
-        val targetUs = positionMs.coerceAtLeast(0L) * 1_000L
-        scope.launch {
-            if (!trackId.isNullOrBlank()) {
-                runCommand(
-                    "gdbus", "call", "--session",
-                    "--dest", bus,
-                    "--object-path", "/org/mpris/MediaPlayer2",
-                    "--method", "org.mpris.MediaPlayer2.Player.SetPosition",
-                    trackId,
-                    targetUs.toString(),
+        val targetMs = positionMs.coerceAtLeast(0L)
+        val (bus, trackId, optimistic) = synchronized(stateLock) {
+            val currentBus = activeBusName
+            val currentTrackId = activeTrackId
+            val updatedTrack = if (sawAdvancingPosition) {
+                val now = monotonicTimeMs()
+                lastAnchorPosMs = targetMs
+                lastAnchorMonoMs = now
+                lastReportedPosMs = targetMs
+                _currentTrack.value?.copy(
+                    positionMs = targetMs,
+                    updatedAtMs = now,
                 )
+            } else {
+                null
+            }
+            Triple(currentBus, currentTrackId, updatedTrack)
+        }
+        if (optimistic != null) {
+            _currentTrack.value = optimistic
+        }
+        if (bus == null || trackId.isNullOrBlank()) return
+        val targetUs = targetMs * 1_000L
+        scope.launch {
+            runCommand(
+                "gdbus", "call", "--session",
+                "--dest", bus,
+                "--object-path", "/org/mpris/MediaPlayer2",
+                "--method", "org.mpris.MediaPlayer2.Player.SetPosition",
+                trackId,
+                targetUs.toString(),
+            )
+            delay(120L)
+            if (listening.get()) {
+                pollActivePlayer()?.let { _currentTrack.value = it }
+            }
+        }
+    }
+
+    override fun playPause() {
+        callPlayerMethod("PlayPause")
+    }
+
+    override fun skipNext() {
+        callPlayerMethod("Next")
+    }
+
+    override fun skipPrevious() {
+        callPlayerMethod("Previous")
+    }
+
+    private fun callPlayerMethod(method: String) {
+        val bus = synchronized(stateLock) { activeBusName } ?: return
+        scope.launch {
+            runCommand(
+                "gdbus", "call", "--session",
+                "--dest", bus,
+                "--object-path", "/org/mpris/MediaPlayer2",
+                "--method", "org.mpris.MediaPlayer2.Player.$method",
+            )
+            // Poll shortly after transport commands so UI updates promptly.
+            delay(120L)
+            if (listening.get()) {
+                pollActivePlayer()?.let { _currentTrack.value = it }
             }
         }
     }
@@ -81,29 +139,38 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
     private fun pollActivePlayer(): TrackInfo? {
         val players = listMprisBusNames()
         if (players.isEmpty()) {
-            resetAnchor()
-            activeBusName = null
-            activeTrackId = null
+            synchronized(stateLock) {
+                resetAnchor()
+                activeBusName = null
+                activeTrackId = null
+            }
             return null
         }
 
-        var fallback: Pair<String, TrackInfo>? = null
+        var selected: QueriedPlayer? = null
         for (bus in players) {
-            val info = queryPlayer(bus) ?: continue
-            if (info.isPlaying && info.title.isNotBlank()) {
-                activeBusName = bus
-                return stabiliseClock(info)
+            val queried = queryPlayer(bus) ?: continue
+            if (queried.track.isPlaying && queried.track.title.isNotBlank()) {
+                selected = queried
+                break
             }
-            if (fallback == null && info.title.isNotBlank()) fallback = bus to info
+            if (selected == null && queried.track.title.isNotBlank()) {
+                selected = queried
+            }
         }
-        return fallback?.let { (bus, info) ->
-            activeBusName = bus
-            stabiliseClock(info)
-        } ?: run {
-            resetAnchor()
-            activeBusName = null
-            activeTrackId = null
-            null
+
+        return synchronized(stateLock) {
+            val pick = selected
+            if (pick == null) {
+                resetAnchor()
+                activeBusName = null
+                activeTrackId = null
+                null
+            } else {
+                activeBusName = pick.busName
+                activeTrackId = pick.trackId
+                stabiliseClock(pick.track)
+            }
         }
     }
 
@@ -183,7 +250,7 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
         return BUS_NAME_REGEX.findAll(out).map { it.value }.distinct().toList()
     }
 
-    private fun queryPlayer(busName: String): TrackInfo? {
+    private fun queryPlayer(busName: String): QueriedPlayer? {
         val statusOut = runCommand(
             "gdbus", "call", "--session",
             "--dest", busName,
@@ -222,17 +289,21 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
         val album = extractStringField(metaOut, "xesam:album").orEmpty().trim()
         val lengthUs = extractLongField(metaOut, "mpris:length") ?: 0L
         val posUs = extractSingleLong(posOut) ?: 0L
-        extractStringField(metaOut, "mpris:trackid")?.let { activeTrackId = it }
+        val trackId = extractStringField(metaOut, "mpris:trackid")
 
-        return TrackInfo(
-            title = title,
-            artist = artist,
-            album = album,
-            durationMs = (lengthUs / 1_000L).coerceAtLeast(0L),
-            positionMs = (posUs / 1_000L).coerceAtLeast(0L),
-            isPlaying = isPlaying,
-            updatedAtMs = monotonicTimeMs(),
-            sourceApp = busName.removePrefix("org.mpris.MediaPlayer2."),
+        return QueriedPlayer(
+            busName = busName,
+            trackId = trackId,
+            track = TrackInfo(
+                title = title,
+                artist = artist,
+                album = album,
+                durationMs = (lengthUs / 1_000L).coerceAtLeast(0L),
+                positionMs = (posUs / 1_000L).coerceAtLeast(0L),
+                isPlaying = isPlaying,
+                updatedAtMs = monotonicTimeMs(),
+                sourceApp = busName.removePrefix("org.mpris.MediaPlayer2."),
+            ),
         )
     }
 

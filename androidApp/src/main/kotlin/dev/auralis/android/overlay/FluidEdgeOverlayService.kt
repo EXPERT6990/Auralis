@@ -29,12 +29,23 @@ object FluidEdgeOverlayState {
     @Volatile var colorRed: Float = 0.008f
     @Volatile var colorGreen: Float = 0.28f
     @Volatile var colorBlue: Float = 1.0f
+    @Volatile var edgeTop: Boolean = true
+    @Volatile var edgeBottom: Boolean = true
+    @Volatile var edgeLeft: Boolean = true
+    @Volatile var edgeRight: Boolean = true
 
     fun updateColor(rgb: List<Float>, glow: Float) {
         colorRed = rgb.getOrElse(0) { 0.008f }.coerceIn(0f, 1f)
         colorGreen = rgb.getOrElse(1) { 0.28f }.coerceIn(0f, 1f)
         colorBlue = rgb.getOrElse(2) { 1.0f }.coerceIn(0f, 1f)
         glowIntensity = glow.coerceIn(0.1f, 2.5f)
+    }
+
+    fun updateEdges(top: Boolean, bottom: Boolean, left: Boolean, right: Boolean) {
+        edgeTop = top
+        edgeBottom = bottom
+        edgeLeft = left
+        edgeRight = right
     }
 
     fun updateEnergy(raw: Float) {
@@ -160,20 +171,28 @@ private class FluidEdgeView(context: Context) : View(context) {
         val thickness = minDim * (0.045f + e * 0.085f)
 
         // Top
-        paint.shader = LinearGradient(0f, 0f, 0f, thickness, edgeCol, clearCol, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w, thickness, paint)
+        if (FluidEdgeOverlayState.edgeTop) {
+            paint.shader = LinearGradient(0f, 0f, 0f, thickness, edgeCol, clearCol, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, w, thickness, paint)
+        }
 
         // Bottom
-        paint.shader = LinearGradient(0f, h, 0f, h - thickness, edgeCol, clearCol, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, h - thickness, w, h, paint)
+        if (FluidEdgeOverlayState.edgeBottom) {
+            paint.shader = LinearGradient(0f, h, 0f, h - thickness, edgeCol, clearCol, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, h - thickness, w, h, paint)
+        }
 
         // Left
-        paint.shader = LinearGradient(0f, 0f, thickness, 0f, edgeCol, clearCol, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, thickness, h, paint)
+        if (FluidEdgeOverlayState.edgeLeft) {
+            paint.shader = LinearGradient(0f, 0f, thickness, 0f, edgeCol, clearCol, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, thickness, h, paint)
+        }
 
         // Right
-        paint.shader = LinearGradient(w, 0f, w - thickness, 0f, edgeCol, clearCol, Shader.TileMode.CLAMP)
-        canvas.drawRect(w - thickness, 0f, w, h, paint)
+        if (FluidEdgeOverlayState.edgeRight) {
+            paint.shader = LinearGradient(w, 0f, w - thickness, 0f, edgeCol, clearCol, Shader.TileMode.CLAMP)
+            canvas.drawRect(w - thickness, 0f, w, h, paint)
+        }
 
         postInvalidateOnAnimation()
     }

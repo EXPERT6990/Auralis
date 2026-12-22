@@ -3,6 +3,7 @@ package dev.auralis.core.model
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class VisualizerParamsTest {
@@ -16,5 +17,48 @@ class VisualizerParamsTest {
         assertTrue(encoded.contains("\"radial_displacement\""), "missing radial_displacement")
         assertTrue(encoded.contains("\"visualizer_style\""), "missing visualizer_style")
         assertTrue(encoded.contains("\"max_fps\""), "missing max_fps")
+    }
+
+    @Test
+    fun sanitizedPreservesPresetsAndFixesInvalidImportedValues() {
+        for (preset in PresetId.entries) {
+            val raw = preset.toParams()
+            assertEquals(raw, raw.sanitized(), "sanitized() must preserve built-in preset $preset")
+        }
+
+        val broken = NcsParams(
+            gridType = 99,
+            particleDensity = Float.NaN,
+            opacity = 5.0f,
+            color = listOf(1.5f, Float.POSITIVE_INFINITY),
+            glowColor = emptyList(),
+            displace = listOf(-1.0f),
+            flow = listOf(10.0f, -10.0f),
+            complexity = 0,
+            glowBlendMode = 7,
+            visualizerStyle = -3,
+            maxFps = -60,
+            minVal = 2.0f,
+            maxVal = 1.0f,
+        ).sanitized()
+
+        assertEquals(1, broken.gridType)
+        assertEquals(NcsParams.fluidEdge().particleDensity, broken.particleDensity)
+        assertEquals(0.99f, broken.opacity)
+        assertEquals(3, broken.color.size)
+        assertEquals(1.0f, broken.color[0])
+        assertEquals(NcsParams.fluidEdge().color[1], broken.color[1])
+        assertEquals(NcsParams.fluidEdge().color[2], broken.color[2])
+        assertEquals(3, broken.glowColor.size)
+        assertEquals(3, broken.displace.size)
+        assertEquals(0.0f, broken.displace[0])
+        assertEquals(4, broken.flow.size)
+        assertEquals(2.0f, broken.flow[0])
+        assertEquals(-2.0f, broken.flow[1])
+        assertEquals(1, broken.complexity)
+        assertEquals(1, broken.glowBlendMode)
+        assertEquals(0, broken.visualizerStyle)
+        assertEquals(0, broken.maxFps)
+        assertTrue(broken.maxVal >= broken.minVal)
     }
 }

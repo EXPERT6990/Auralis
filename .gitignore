@@ -13,6 +13,9 @@ local.properties
 *.apk
 *.aab
 
+# Native desktop helpers
+desktopApp/native/auralis-overlay
+
 # IDE / OS
 .idea/
 .vscode/

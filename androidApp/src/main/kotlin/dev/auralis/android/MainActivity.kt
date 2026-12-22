@@ -27,7 +27,9 @@ import dev.auralis.android.audio.AudioPlaybackCaptureService
 import dev.auralis.android.media.AndroidMediaSessionBridge
 import dev.auralis.android.overlay.FluidEdgeOverlayService
 import dev.auralis.android.overlay.FluidEdgeOverlayState
+import dev.auralis.core.model.LyricsStyle
 import dev.auralis.core.model.NcsParams
+import dev.auralis.core.model.OverlayEdges
 import dev.auralis.core.model.PresetId
 import dev.auralis.ui.AuralisApp
 import dev.auralis.ui.DisplayMode
@@ -40,8 +42,11 @@ class MainActivity : ComponentActivity() {
     private var gpuStatus by mutableStateOf("Initializing GPU...")
     private var audioStatusText by mutableStateOf(AudioPlaybackCaptureService.lastStatus)
     private var nativeHandle: Long = 0L
+    private var activeSurfaceView: SurfaceView? = null
     private var latestParams: NcsParams = NcsParams.fluidEdge()
+    private var latestOverlayEdges: OverlayEdges = OverlayEdges()
     private var latestIsPlaying: Boolean = false
+    private var latestDisplayMode by mutableStateOf(DisplayMode.LYRICS_AND_VISUALIZER)
 
     private val requestAudioCapturePermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -77,8 +82,19 @@ class MainActivity : ComponentActivity() {
         latestParams = savedSettings.params
         val savedDisplayMode = DisplayMode.entries.firstOrNull { it.name == savedSettings.displayModeName }
             ?: DisplayMode.LYRICS_AND_VISUALIZER
+        latestDisplayMode = savedDisplayMode
         val savedPreset = PresetId.entries.firstOrNull { it.name == savedSettings.selectedPresetName }
             ?: PresetId.FLUID_EDGE
+        val savedLyricsStyle = LyricsStyle.fromName(savedSettings.lyricsStyleName)
+        val savedOverlayEdges = savedSettings.overlayEdges()
+        latestOverlayEdges = savedOverlayEdges
+        FluidEdgeOverlayState.updateEdges(
+            savedOverlayEdges.top,
+            savedOverlayEdges.bottom,
+            savedOverlayEdges.left,
+            savedOverlayEdges.right,
+        )
+        val lyricsCacheStore = AndroidLyricsCacheStore(applicationContext)
 
         AndroidMediaSessionBridge.attachContext(applicationContext)
         refreshState()
@@ -105,8 +121,14 @@ class MainActivity : ComponentActivity() {
                 initialDisplayMode = savedDisplayMode,
                 initialInactiveBlurDp = savedSettings.inactiveBlurDp,
                 initialPreset = savedPreset,
+                initialLyricFontScale = savedSettings.lyricFontScale,
+                initialScrimOpacity = savedSettings.scrimOpacity,
+                initialLyricsStyle = savedLyricsStyle,
+                initialCustomPresets = savedSettings.customPresets,
+                initialOverlayEdges = savedOverlayEdges,
                 mediaBridge = AndroidMediaSessionBridge,
-                nativeStatus = "$versionPrefix • $gpuStatus",
+                lyricsCacheStore = lyricsCacheStore,
+                nativeStatus = "$versionPrefix • ${if (latestDisplayMode == DisplayMode.LYRICS_ONLY) "GPU paused (Lyrics Only)" else gpuStatus}",
                 bannerMessage = if (!hasNotificationAccess) {
                     "Grant Notification Access for live song sync"
                 } else {
@@ -128,6 +150,19 @@ class MainActivity : ComponentActivity() {
                     FluidEdgeOverlayState.isPlaying = playing
                     NativeVisualizerBridge.setPlaying(nativeHandle, playing)
                 },
+                onDisplayModeChanged = { mode ->
+                    latestDisplayMode = mode
+                    if (mode == DisplayMode.LYRICS_ONLY) {
+                        stopNativeSurface()
+                        gpuStatus = "GPU paused (Lyrics Only)"
+                    } else if (nativeHandle == 0L) {
+                        gpuStatus = "Initializing GPU..."
+                        val view = activeSurfaceView
+                        if (view != null && view.holder.surface.isValid) {
+                            startNativeSurface(view, view.holder)
+                        }
+                    }
+                },
                 overlayEnabled = overlayRunning,
                 overlayStatus = if (!Settings.canDrawOverlays(this)) {
                     "Requires Display over other apps permission."
@@ -137,6 +172,10 @@ class MainActivity : ComponentActivity() {
                     "Shows Fluid Edge glow even when Auralis is closed."
                 },
                 onToggleOverlay = ::toggleFluidEdgeOverlay,
+                onOverlayEdgesChanged = { edges ->
+                    latestOverlayEdges = edges
+                    FluidEdgeOverlayState.updateEdges(edges.top, edges.bottom, edges.left, edges.right)
+                },
                 onParamsChanged = { next ->
                     latestParams = next
                     FluidEdgeOverlayState.updateColor(next.color, next.glowIntensity)
@@ -150,19 +189,11 @@ class MainActivity : ComponentActivity() {
                         modifier = modifier,
                         factory = { ctx ->
                             SurfaceView(ctx).apply {
+                                activeSurfaceView = this
                                 holder.addCallback(object : SurfaceHolder.Callback {
                                     override fun surfaceCreated(holder: SurfaceHolder) {
-                                        stopNativeSurface()
-                                        val handle = NativeVisualizerBridge.startSurface(
-                                            holder.surface,
-                                            width.coerceAtLeast(1),
-                                            height.coerceAtLeast(1),
-                                        )
-                                        nativeHandle = handle
-                                        if (handle != 0L) {
-                                            NativeVisualizerBridge.updateParams(handle, latestParams)
-                                            NativeVisualizerBridge.setPlaying(handle, latestIsPlaying)
-                                        }
+                                        activeSurfaceView = this@apply
+                                        startNativeSurface(this@apply, holder)
                                     }
 
                                     override fun surfaceChanged(
@@ -171,11 +202,19 @@ class MainActivity : ComponentActivity() {
                                         width: Int,
                                         height: Int,
                                     ) {
-                                        NativeVisualizerBridge.resizeSurface(nativeHandle, width, height)
+                                        if (nativeHandle == 0L && latestDisplayMode != DisplayMode.LYRICS_ONLY) {
+                                            activeSurfaceView = this@apply
+                                            startNativeSurface(this@apply, holder)
+                                        } else {
+                                            NativeVisualizerBridge.resizeSurface(nativeHandle, width, height)
+                                        }
                                     }
 
                                     override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                        stopNativeSurface()
+                                        if (activeSurfaceView === this@apply) {
+                                            activeSurfaceView = null
+                                            stopNativeSurface()
+                                        }
                                     }
                                 })
                             }
@@ -240,6 +279,23 @@ class MainActivity : ComponentActivity() {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
+    private fun startNativeSurface(view: SurfaceView, holder: SurfaceHolder) {
+        if (latestDisplayMode == DisplayMode.LYRICS_ONLY) return
+        if (!holder.surface.isValid) return
+        stopNativeSurface()
+        val handle = NativeVisualizerBridge.startSurface(
+            holder.surface,
+            view.width.coerceAtLeast(1),
+            view.height.coerceAtLeast(1),
+        )
+        nativeHandle = handle
+        if (handle != 0L) {
+            NativeVisualizerBridge.updateParams(handle, latestParams)
+            NativeVisualizerBridge.setPlaying(handle, latestIsPlaying)
+            gpuStatus = NativeVisualizerBridge.rendererStatus(handle)
+        }
+    }
+
     private fun stopNativeSurface() {
         val handle = nativeHandle
         nativeHandle = 0L
@@ -256,6 +312,12 @@ class MainActivity : ComponentActivity() {
         captureRunning = AudioPlaybackCaptureService.isRunning
         overlayRunning = FluidEdgeOverlayState.isRunning
         FluidEdgeOverlayState.updateColor(latestParams.color, latestParams.glowIntensity)
+        FluidEdgeOverlayState.updateEdges(
+            latestOverlayEdges.top,
+            latestOverlayEdges.bottom,
+            latestOverlayEdges.left,
+            latestOverlayEdges.right,
+        )
     }
 
     private fun toggleFluidEdgeOverlay() {
@@ -275,6 +337,12 @@ class MainActivity : ComponentActivity() {
             overlayRunning = false
         } else {
             FluidEdgeOverlayState.updateColor(latestParams.color, latestParams.glowIntensity)
+            FluidEdgeOverlayState.updateEdges(
+                latestOverlayEdges.top,
+                latestOverlayEdges.bottom,
+                latestOverlayEdges.left,
+                latestOverlayEdges.right,
+            )
             FluidEdgeOverlayState.isPlaying = latestIsPlaying
             ContextCompat.startForegroundService(this, Intent(this, FluidEdgeOverlayService::class.java))
             overlayRunning = true

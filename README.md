@@ -12,6 +12,7 @@ Cross-platform music-reactive GPU visualizer and real-time word-by-word synced-l
 
 ### Desktop app (Compose UI + MPRIS + Word-by-word lyrics + live GPU visualizer)
 ```bash
+./scripts/build-desktop-overlay.sh   # Optional: Linux Wayland click-through Fluid Edge overlay
 ./gradlew :desktopApp:run
 ```
 

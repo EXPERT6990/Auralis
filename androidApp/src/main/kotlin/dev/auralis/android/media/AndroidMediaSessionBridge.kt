@@ -92,6 +92,31 @@ object AndroidMediaSessionBridge : MediaSessionBridge {
         )
     }
 
+    override fun playPause() {
+        val controller = activeController ?: return
+        val _ignored = runCatching {
+            if (controller.playbackState?.state == PlaybackState.STATE_PLAYING) {
+                controller.transportControls.pause()
+            } else {
+                controller.transportControls.play()
+            }
+        }
+    }
+
+    override fun skipNext() {
+        val controller = activeController ?: return
+        val _ignored = runCatching {
+            controller.transportControls.skipToNext()
+        }
+    }
+
+    override fun skipPrevious() {
+        val controller = activeController ?: return
+        val _ignored = runCatching {
+            controller.transportControls.skipToPrevious()
+        }
+    }
+
     private fun attachBest(controllers: List<MediaController>) {
         val best = controllers.firstOrNull {
             it.playbackState?.state == PlaybackState.STATE_PLAYING

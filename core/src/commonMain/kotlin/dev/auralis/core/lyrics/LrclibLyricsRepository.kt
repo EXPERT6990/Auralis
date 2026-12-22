@@ -7,6 +7,7 @@ import dev.auralis.core.platform.httpGetText
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 
 @Serializable
@@ -32,10 +33,12 @@ private data class SimpMusicLyricEntry(
     val plainLyric: String? = null,
 )
 
+@Serializable
 data class LyricsResult(
     val lines: List<LyricLine>,
     val syncType: LyricSyncType,
     val source: String = "lrclib",
+    @Transient val fromCache: Boolean = false,
 ) {
     val isSynced: Boolean get() = syncType == LyricSyncType.WORD || syncType == LyricSyncType.LINE
     val isWordSynced: Boolean get() = syncType == LyricSyncType.WORD
@@ -47,20 +50,37 @@ data class LyricsResult(
  * 1. BetterLyrics (TTML word-by-word)
  * 2. SimpMusic Lyrics API (Enhanced / rich-sync LRC)
  * 3. LRCLIB (line-synced LRC with smooth interpolated word timings)
+ *
+ * Optionally backed by an OS-agnostic [LyricsCacheStore] for instant offline replay.
  */
 class LrclibLyricsRepository(
     private val fetcher: suspend (String) -> String? = ::httpGetText,
+    private val diskCache: LyricsCacheStore? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val cache = mutableMapOf<String, LyricsResult>()
+
+    fun clearCache() {
+        cache.clear()
+        diskCache?.clear()
+    }
+
+    fun cachedCount(): Int = diskCache?.entryCount() ?: cache.size
 
     suspend fun fetchLyrics(track: TrackInfo): LyricsResult? {
         val title = track.title.trim()
         val artist = track.artist.trim()
         if (title.isEmpty()) return null
 
-        val key = "${artist.lowercase()}|${title.lowercase()}"
-        cache[key]?.let { return it }
+        val key = LyricsCacheKeys.keyFor(artist, title)
+        cache[key]?.let { return it.copy(fromCache = true) }
+
+        diskCache?.get(key)?.let { cached ->
+            if (cached.lines.isNotEmpty() || cached.isInstrumental) {
+                cache[key] = cached
+                return cached.copy(fromCache = true)
+            }
+        }
 
         val best = coroutineScope {
             val betterDeferred = async { fetchBetterLyrics(title, artist, track.durationMs) }
@@ -82,7 +102,10 @@ class LrclibLyricsRepository(
                 ?: lrc
         } ?: return null
 
-        cache[key] = best
+        if (best.lines.isNotEmpty() || best.isInstrumental) {
+            cache[key] = best
+            diskCache?.put(key, best)
+        }
         return best
     }
 

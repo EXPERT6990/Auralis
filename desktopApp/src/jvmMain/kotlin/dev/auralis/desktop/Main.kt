@@ -1,6 +1,5 @@
 package dev.auralis.desktop
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,11 +11,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
@@ -24,6 +23,9 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import dev.auralis.core.model.LyricsStyle
+import dev.auralis.core.model.NcsParams
+import dev.auralis.core.model.OverlayEdges
 import dev.auralis.core.model.PresetId
 import dev.auralis.ui.AuralisApp
 import dev.auralis.ui.DisplayMode
@@ -31,7 +33,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import kotlin.math.sin
 
 fun main() = application {
     val isLinux = System.getProperty("os.name").orEmpty().lowercase().contains("linux")
@@ -45,8 +46,15 @@ fun main() = application {
         PresetId.entries.firstOrNull { it.name == savedSettings.selectedPresetName }
             ?: PresetId.FLUID_EDGE
     }
+    val savedLyricsStyle = remember { LyricsStyle.fromName(savedSettings.lyricsStyleName) }
+    val savedOverlayEdges = remember { savedSettings.overlayEdges() }
+    val lyricsCacheStore = remember { DesktopLyricsCacheStore() }
+    val desktopOverlay = remember { DesktopFluidEdgeOverlay() }
+    val overlayAvailable = remember { desktopOverlay.isAvailable() }
 
     var currentParams by remember { mutableStateOf(savedSettings.params) }
+    var currentDisplayMode by remember { mutableStateOf(savedDisplayMode) }
+    var overlayEdges by remember { mutableStateOf(savedOverlayEdges) }
     var isPlaying by remember { mutableStateOf(false) }
     var overlayEnabled by remember { mutableStateOf(false) }
     var liveEnergy by remember { mutableFloatStateOf(0f) }
@@ -56,10 +64,23 @@ fun main() = application {
     }
     var frameBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
+    fun pushOverlayState(
+        params: NcsParams = currentParams,
+        energy: Float = liveEnergy,
+        playing: Boolean = isPlaying,
+        edges: OverlayEdges = overlayEdges,
+    ) {
+        val r = params.color.getOrElse(0) { 0.008f }.coerceIn(0f, 1f)
+        val g = params.color.getOrElse(1) { 0.28f }.coerceIn(0f, 1f)
+        val b = params.color.getOrElse(2) { 1.0f }.coerceIn(0f, 1f)
+        desktopOverlay.updateState(r, g, b, params.glowIntensity, energy, playing, edges)
+    }
+
     DisposableEffect(Unit) {
         mediaBridge?.start()
         embeddedVisualizer?.updateParams(savedSettings.params)
         onDispose {
+            desktopOverlay.stop()
             mediaBridge?.stop()
             embeddedVisualizer?.close()
         }
@@ -68,6 +89,11 @@ fun main() = application {
     LaunchedEffect(embeddedVisualizer) {
         val viz = embeddedVisualizer ?: return@LaunchedEffect
         while (isActive) {
+            // Pause GPU rendering in Lyrics Only mode (unless the Fluid Edge overlay needs live energy).
+            if (currentDisplayMode == DisplayMode.LYRICS_ONLY && !overlayEnabled) {
+                delay(120L)
+                continue
+            }
             val startNs = System.nanoTime()
             val (bmp, energy) = withContext(Dispatchers.Default) {
                 viz.renderFrame() to viz.getEnergy()
@@ -76,6 +102,13 @@ fun main() = application {
                 frameBitmap = bmp
             }
             liveEnergy = energy
+            if (overlayEnabled) {
+                if (!desktopOverlay.isRunning()) {
+                    overlayEnabled = false
+                } else {
+                    pushOverlayState(energy = energy)
+                }
+            }
             val fpsCap = currentParams.maxFps
             if (fpsCap > 0) {
                 val budgetMs = (1_000.0 / fpsCap.toDouble()).toLong().coerceAtLeast(1L)
@@ -89,21 +122,67 @@ fun main() = application {
     }
 
     val windowIcon = remember { createAuralisWindowIcon() }
+    val windowState = rememberWindowState(width = 960.dp, height = 640.dp)
+    var previousPlacement by remember { mutableStateOf(WindowPlacement.Floating) }
+
+    fun toggleFullscreen() {
+        if (windowState.placement == WindowPlacement.Fullscreen) {
+            windowState.placement = previousPlacement
+        } else {
+            previousPlacement = windowState.placement
+            windowState.placement = WindowPlacement.Fullscreen
+        }
+    }
 
     Window(
         onCloseRequest = ::exitApplication,
         title = "Auralis",
         icon = windowIcon,
-        state = rememberWindowState(width = 960.dp, height = 640.dp),
+        state = windowState,
+        onPreviewKeyEvent = { event ->
+            if (event.type == KeyEventType.KeyDown) {
+                when (event.key) {
+                    Key.F11 -> {
+                        toggleFullscreen()
+                        true
+                    }
+                    Key.Escape -> when {
+                        windowState.placement == WindowPlacement.Fullscreen -> {
+                            windowState.placement = previousPlacement
+                            true
+                        }
+                        overlayEnabled -> {
+                            desktopOverlay.stop()
+                            overlayEnabled = false
+                            true
+                        }
+                        else -> false
+                    }
+                    else -> false
+                }
+            } else {
+                false
+            }
+        },
     ) {
         AuralisApp(
             initialParams = savedSettings.params,
             initialDisplayMode = savedDisplayMode,
             initialInactiveBlurDp = savedSettings.inactiveBlurDp,
             initialPreset = savedPreset,
+            initialLyricFontScale = savedSettings.lyricFontScale,
+            initialScrimOpacity = savedSettings.scrimOpacity,
+            initialLyricsStyle = savedLyricsStyle,
+            initialCustomPresets = savedSettings.customPresets,
+            initialOverlayEdges = savedOverlayEdges,
             mediaBridge = mediaBridge,
+            lyricsCacheStore = lyricsCacheStore,
             nativeStatus = if (embeddedVisualizer != null) {
-                "Embedded wgpu core active"
+                if (currentDisplayMode == DisplayMode.LYRICS_ONLY && !overlayEnabled) {
+                    "GPU paused (Lyrics Only)"
+                } else {
+                    "Embedded wgpu core active"
+                }
             } else {
                 "Native core missing — run cargo build --release --lib"
             },
@@ -113,19 +192,56 @@ fun main() = application {
                 "Windows WASAPI loopback planned."
             },
             overlayEnabled = overlayEnabled,
-            overlayStatus = if (overlayEnabled) {
-                "Transparent always-on-top Fluid Edge overlay active."
-            } else {
-                "Shows transparent Fluid Edge glow on desktop screen perimeter."
+            overlayStatus = when {
+                !overlayAvailable -> desktopOverlay.unavailableReason()
+                overlayEnabled -> "Click-through Wayland layer-shell overlay active (toggle edges below)."
+                else -> "Shows true transparent click-through Fluid Edge glow on enabled screen edges."
             },
-            onToggleOverlay = { overlayEnabled = !overlayEnabled },
+            onToggleOverlay = if (overlayAvailable) {
+                {
+                    if (overlayEnabled) {
+                        desktopOverlay.stop()
+                        overlayEnabled = false
+                    } else {
+                        val r = currentParams.color.getOrElse(0) { 0.008f }.coerceIn(0f, 1f)
+                        val g = currentParams.color.getOrElse(1) { 0.28f }.coerceIn(0f, 1f)
+                        val b = currentParams.color.getOrElse(2) { 1.0f }.coerceIn(0f, 1f)
+                        overlayEnabled = desktopOverlay.start(
+                            r = r,
+                            g = g,
+                            b = b,
+                            glow = currentParams.glowIntensity,
+                            energy = liveEnergy,
+                            isPlaying = isPlaying,
+                            edges = overlayEdges,
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            onOverlayEdgesChanged = { nextEdges ->
+                overlayEdges = nextEdges
+                if (overlayEnabled) {
+                    pushOverlayState(edges = nextEdges)
+                }
+            },
             onPlayingChanged = { playing ->
                 isPlaying = playing
                 embeddedVisualizer?.setPlaying(playing)
+                if (overlayEnabled) {
+                    pushOverlayState(playing = playing)
+                }
+            },
+            onDisplayModeChanged = { mode ->
+                currentDisplayMode = mode
             },
             onParamsChanged = { next ->
                 currentParams = next
                 embeddedVisualizer?.updateParams(next)
+                if (overlayEnabled) {
+                    pushOverlayState(params = next)
+                }
             },
             onAppSettingsChanged = { settings ->
                 DesktopPresetStore.saveSettings(settings)
@@ -154,62 +270,5 @@ fun main() = application {
                 null
             },
         )
-    }
-
-    // Transparent always-on-top desktop Fluid Edge overlay (parity with Android overlay service).
-    if (overlayEnabled) {
-        Window(
-            onCloseRequest = { overlayEnabled = false },
-            title = "Auralis Fluid Edge Overlay",
-            transparent = true,
-            undecorated = true,
-            alwaysOnTop = true,
-            focusable = false,
-            resizable = false,
-            state = rememberWindowState(placement = WindowPlacement.Fullscreen),
-        ) {
-            var animTime by remember { mutableFloatStateOf(0f) }
-            LaunchedEffect(Unit) {
-                while (isActive) {
-                    animTime += 0.032f
-                    delay(16L)
-                }
-            }
-
-            val r = currentParams.color.getOrElse(0) { 0.008f }.coerceIn(0f, 1f)
-            val g = currentParams.color.getOrElse(1) { 0.28f }.coerceIn(0f, 1f)
-            val b = currentParams.color.getOrElse(2) { 1.0f }.coerceIn(0f, 1f)
-            val e = if (isPlaying) (liveEnergy + (sin(animTime * 2.1f) * 0.5f + 0.5f) * 0.2f * liveEnergy) else 0f
-            val alpha = ((0.22f + e * 0.55f) * currentParams.glowIntensity.coerceIn(0.2f, 1.6f)).coerceIn(0f, 0.85f)
-            val edgeCol = Color(r, g, b, alpha)
-            val clearCol = Color(r, g, b, 0f)
-
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                val thickness = minOf(w, h) * (0.045f + e * 0.08f)
-
-                drawRect(
-                    brush = Brush.verticalGradient(listOf(edgeCol, clearCol), startY = 0f, endY = thickness),
-                    topLeft = Offset.Zero,
-                    size = Size(w, thickness),
-                )
-                drawRect(
-                    brush = Brush.verticalGradient(listOf(clearCol, edgeCol), startY = h - thickness, endY = h),
-                    topLeft = Offset(0f, h - thickness),
-                    size = Size(w, thickness),
-                )
-                drawRect(
-                    brush = Brush.horizontalGradient(listOf(edgeCol, clearCol), startX = 0f, endX = thickness),
-                    topLeft = Offset.Zero,
-                    size = Size(thickness, h),
-                )
-                drawRect(
-                    brush = Brush.horizontalGradient(listOf(clearCol, edgeCol), startX = w - thickness, endX = w),
-                    topLeft = Offset(w - thickness, 0f),
-                    size = Size(thickness, h),
-                )
-            }
-        }
     }
 }
