@@ -1,12 +1,14 @@
 package dev.auralis.desktop
 
+import dev.auralis.core.model.AppSettings
 import dev.auralis.core.model.NcsParams
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 
 /**
- * Persists presets to `~/.config/auralis/preset.json` (shared with `visualizer-core`).
+ * Persists presets to `~/.config/auralis/preset.json` (shared with `visualizer-core`)
+ * and full UI settings to `~/.config/auralis/settings.json`.
  */
 object DesktopPresetStore {
     private val json = Json {
@@ -15,11 +17,15 @@ object DesktopPresetStore {
         ignoreUnknownKeys = true
     }
 
-    fun presetFile(): File {
+    private fun configDir(): File {
         val xdg = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }
         val base = if (xdg != null) File(xdg) else File(System.getProperty("user.home"), ".config")
-        return File(base, "auralis/preset.json")
+        return File(base, "auralis")
     }
+
+    fun presetFile(): File = File(configDir(), "preset.json")
+
+    fun settingsFile(): File = File(configDir(), "settings.json")
 
     fun save(params: NcsParams) {
         val file = presetFile()
@@ -32,6 +38,22 @@ object DesktopPresetStore {
         if (!file.exists()) return null
         json.decodeFromString<NcsParams>(file.readText())
     }.getOrNull()
+
+    fun saveSettings(settings: AppSettings) {
+        val file = settingsFile()
+        file.parentFile?.mkdirs()
+        file.writeText(json.encodeToString(settings))
+        save(settings.params)
+    }
+
+    fun loadSettings(): AppSettings = runCatching {
+        val file = settingsFile()
+        if (file.exists()) {
+            json.decodeFromString<AppSettings>(file.readText())
+        } else {
+            AppSettings(params = load() ?: NcsParams.fluidEdge())
+        }
+    }.getOrDefault(AppSettings())
 }
 
 /**

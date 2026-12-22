@@ -28,7 +28,9 @@ import dev.auralis.android.media.AndroidMediaSessionBridge
 import dev.auralis.android.overlay.FluidEdgeOverlayService
 import dev.auralis.android.overlay.FluidEdgeOverlayState
 import dev.auralis.core.model.NcsParams
+import dev.auralis.core.model.PresetId
 import dev.auralis.ui.AuralisApp
+import dev.auralis.ui.DisplayMode
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -71,6 +73,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableImmersiveFullscreen()
 
+        val savedSettings = AndroidSettingsStore.load(this)
+        latestParams = savedSettings.params
+        val savedDisplayMode = DisplayMode.entries.firstOrNull { it.name == savedSettings.displayModeName }
+            ?: DisplayMode.LYRICS_AND_VISUALIZER
+        val savedPreset = PresetId.entries.firstOrNull { it.name == savedSettings.selectedPresetName }
+            ?: PresetId.FLUID_EDGE
+
         AndroidMediaSessionBridge.attachContext(applicationContext)
         refreshState()
 
@@ -93,6 +102,9 @@ class MainActivity : ComponentActivity() {
 
             AuralisApp(
                 initialParams = latestParams,
+                initialDisplayMode = savedDisplayMode,
+                initialInactiveBlurDp = savedSettings.inactiveBlurDp,
+                initialPreset = savedPreset,
                 mediaBridge = AndroidMediaSessionBridge,
                 nativeStatus = "$versionPrefix • $gpuStatus",
                 bannerMessage = if (!hasNotificationAccess) {
@@ -129,6 +141,9 @@ class MainActivity : ComponentActivity() {
                     latestParams = next
                     FluidEdgeOverlayState.updateColor(next.color, next.glowIntensity)
                     NativeVisualizerBridge.updateParams(nativeHandle, next)
+                },
+                onAppSettingsChanged = { settings ->
+                    AndroidSettingsStore.save(this, settings)
                 },
                 visualizerSlot = { modifier ->
                     AndroidView(
@@ -208,6 +223,17 @@ class MainActivity : ComponentActivity() {
 
     private fun enableImmersiveFullscreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

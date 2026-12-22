@@ -27,12 +27,13 @@ Update this file at the end of every meaningful milestone so future sessions nev
   - Click any lyric line OR individual word (inside `FlowRow` active pill) to seek real playback via `MediaSessionBridge.seekTo()`.
   - LyricsPulse/SimpMusic-inspired **Liquid Crystal** active word-by-word pill (layered frosted glass, specular rim border, animated lift/scale on active word), **auto-scrolling vertically centered active line** (`contentPadding` + `animateScrollToItem(activeLineIdx, 0)`), configurable **inactive line blur slider** (`0..14 dp`), dimmed surrounding lines, centered Instrumental card.
 - **Desktop (`desktopApp/`):**
-  - **Single-screen parity with Android**: `DesktopNativeVisualizer` embeds the live Rust `wgpu` NCS sphere directly behind the lyrics via JNA (`offscreen.rs` → `ImageBitmap`), respecting `max_fps` and staying calm when paused.
+  - **Single-screen parity with Android**: `DesktopNativeVisualizer` embeds the live Rust `wgpu` NCS sphere directly behind the lyrics via JNA (`offscreen.rs` → `ImageBitmap`) with **live aspect-matched resizing (`onSizeChanged` + `FillBounds`)** so all 4 Fluid Edge bars stay visible at every window size without cropping.
   - Matching LyricsPulse window icon (`AuralisIcon.kt`).
   - `LinuxMprisMediaBridge` (`gdbus` MPRIS2, including stuck-`Position` fix verified against SimpMusic + `SetPosition` seek support).
-  - `DesktopPresetStore` persists `~/.config/auralis/preset.json` (shared with standalone `auralis-preview`).
+  - `DesktopPresetStore` persists full `AppSettings` to `~/.config/auralis/settings.json` and `preset.json` (shared with standalone `auralis-preview`).
 - **Android (`androidApp/`):**
-  - Immersive edge-to-edge fullscreen (`WindowInsetsControllerCompat`).
+  - Immersive edge-to-edge fullscreen **above display cutout / notch** (`LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS` + `fitInsetsTypes = 0` on both `MainActivity` and `FluidEdgeOverlayService`).
+  - Full `AppSettings` persistence via `AndroidSettingsStore` (`filesDir/auralis_settings.json`).
   - Adaptive launcher icon copied from LyricsPulse (`ic_launcher*`).
   - `FluidEdgeOverlayService` uses `specialUse` FGS type (required on `targetSdk 35`).
   - **Confirmed working on real device:** Internal playback audio capture via `AudioPlaybackCaptureService` (`MediaProjection` + `AudioPlaybackCaptureConfiguration`, **never the microphone**), streaming raw mono PCM directly into Rust `rustfft` via `nativePushPcm`.
@@ -44,9 +45,9 @@ Update this file at the end of every meaningful milestone so future sessions nev
 ## Not Yet Implemented (Alpha → Beta Plan List)
 
 ### Alpha Wrap-Up Wins
-1. **Initialize `git` & tag `v0.1.0-alpha`** — lock in a clean baseline commit before larger refactors.
-2. **Persist all UI settings on both platforms** — save `displayMode`, `inactiveBlurDp`, `overlayEnabled`, and `NcsParams` on Android (`SharedPreferences`/files dir) as well as Desktop (`~/.config/auralis/`).
-3. **Wire live resize on Desktop's embedded visualizer** — hook `DesktopNativeVisualizer.resize()` to window/layout size changes.
+1. ~~**Initialize `git` & tag `v0.1.0-alpha`**~~ — done (`alpha 0.0.1`).
+2. ~~**Persist all UI settings on both platforms**~~ — done (`AppSettings` persisted via `AndroidSettingsStore` and `DesktopPresetStore`).
+3. ~~**Wire live resize on Desktop's embedded visualizer**~~ — done (`onSizeChanged` + thread-safe `requestResize` + `FillBounds`).
 4. **Pause GPU rendering in `Lyrics Only` mode** — skip frames when hidden to save battery/GPU on both Android and Desktop.
 5. **Clear minor deprecation warnings** — `SliderState` overload in `AuralisApp.kt` and `compose.desktop.currentOs` in `desktopApp/build.gradle.kts`.
 

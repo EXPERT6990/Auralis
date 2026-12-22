@@ -2,6 +2,7 @@ package dev.auralis.desktop
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -17,13 +18,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import dev.auralis.core.model.NcsParams
+import dev.auralis.core.model.PresetId
 import dev.auralis.ui.AuralisApp
+import dev.auralis.ui.DisplayMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -33,20 +36,29 @@ import kotlin.math.sin
 fun main() = application {
     val isLinux = System.getProperty("os.name").orEmpty().lowercase().contains("linux")
     val mediaBridge = remember { if (isLinux) LinuxMprisMediaBridge() else null }
-    val initialParams = remember { DesktopPresetStore.load() ?: NcsParams.fluidEdge() }
-    var currentParams by remember { mutableStateOf(initialParams) }
+    val savedSettings = remember { DesktopPresetStore.loadSettings() }
+    val savedDisplayMode = remember {
+        DisplayMode.entries.firstOrNull { it.name == savedSettings.displayModeName }
+            ?: DisplayMode.LYRICS_AND_VISUALIZER
+    }
+    val savedPreset = remember {
+        PresetId.entries.firstOrNull { it.name == savedSettings.selectedPresetName }
+            ?: PresetId.FLUID_EDGE
+    }
+
+    var currentParams by remember { mutableStateOf(savedSettings.params) }
     var isPlaying by remember { mutableStateOf(false) }
     var overlayEnabled by remember { mutableStateOf(false) }
     var liveEnergy by remember { mutableFloatStateOf(0f) }
 
     val embeddedVisualizer = remember {
-        DesktopNativeVisualizer.tryCreate(width = 768, height = 432)
+        DesktopNativeVisualizer.tryCreate(width = 960, height = 640)
     }
     var frameBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
 
     DisposableEffect(Unit) {
         mediaBridge?.start()
-        embeddedVisualizer?.updateParams(initialParams)
+        embeddedVisualizer?.updateParams(savedSettings.params)
         onDispose {
             mediaBridge?.stop()
             embeddedVisualizer?.close()
@@ -85,7 +97,10 @@ fun main() = application {
         state = rememberWindowState(width = 960.dp, height = 640.dp),
     ) {
         AuralisApp(
-            initialParams = initialParams,
+            initialParams = savedSettings.params,
+            initialDisplayMode = savedDisplayMode,
+            initialInactiveBlurDp = savedSettings.inactiveBlurDp,
+            initialPreset = savedPreset,
             mediaBridge = mediaBridge,
             nativeStatus = if (embeddedVisualizer != null) {
                 "Embedded wgpu core active"
@@ -110,19 +125,29 @@ fun main() = application {
             },
             onParamsChanged = { next ->
                 currentParams = next
-                DesktopPresetStore.save(next)
                 embeddedVisualizer?.updateParams(next)
+            },
+            onAppSettingsChanged = { settings ->
+                DesktopPresetStore.saveSettings(settings)
             },
             visualizerSlot = if (embeddedVisualizer != null) {
                 { modifier ->
-                    val bmp = frameBitmap
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp,
-                            contentDescription = "Auralis Visualizer",
-                            contentScale = ContentScale.Crop,
-                            modifier = modifier,
-                        )
+                    Box(
+                        modifier = modifier.onSizeChanged { size ->
+                            embeddedVisualizer.requestResize(size.width, size.height)
+                        },
+                    ) {
+                        val bmp = frameBitmap
+                        if (bmp != null) {
+                            // Aspect-matched offscreen buffer + FillBounds ensures all 4 Fluid Edge bars
+                            // stay visible at every window size without cropping left/right edges.
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = "Auralis Visualizer",
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
             } else {
@@ -155,14 +180,14 @@ fun main() = application {
             val g = currentParams.color.getOrElse(1) { 0.28f }.coerceIn(0f, 1f)
             val b = currentParams.color.getOrElse(2) { 1.0f }.coerceIn(0f, 1f)
             val e = if (isPlaying) (liveEnergy + (sin(animTime * 2.1f) * 0.5f + 0.5f) * 0.2f * liveEnergy) else 0f
-            val alpha = ((0.14f + e * 0.55f) * currentParams.glowIntensity.coerceIn(0.2f, 1.6f)).coerceIn(0f, 0.85f)
+            val alpha = ((0.22f + e * 0.55f) * currentParams.glowIntensity.coerceIn(0.2f, 1.6f)).coerceIn(0f, 0.85f)
             val edgeCol = Color(r, g, b, alpha)
             val clearCol = Color(r, g, b, 0f)
 
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
-                val thickness = minOf(w, h) * (0.04f + e * 0.08f)
+                val thickness = minOf(w, h) * (0.045f + e * 0.08f)
 
                 drawRect(
                     brush = Brush.verticalGradient(listOf(edgeCol, clearCol), startY = 0f, endY = thickness),

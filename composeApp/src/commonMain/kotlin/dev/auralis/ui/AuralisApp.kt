@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import dev.auralis.core.lyrics.LrcParser
 import dev.auralis.core.lyrics.LrclibLyricsRepository
 import dev.auralis.core.lyrics.LyricsResult
+import dev.auralis.core.model.AppSettings
 import dev.auralis.core.model.LyricLine
 import dev.auralis.core.model.NcsParams
 import dev.auralis.core.model.PresetId
@@ -120,6 +121,9 @@ private enum class SettingsTab(val label: String) {
 @Composable
 fun AuralisApp(
     initialParams: NcsParams = PresetId.FLUID_EDGE.toParams(),
+    initialDisplayMode: DisplayMode = DisplayMode.LYRICS_AND_VISUALIZER,
+    initialInactiveBlurDp: Float = 4.5f,
+    initialPreset: PresetId = PresetId.FLUID_EDGE,
     mediaBridge: MediaSessionBridge? = null,
     visualizerRunning: Boolean = false,
     nativeStatus: String? = null,
@@ -135,6 +139,7 @@ fun AuralisApp(
     onPlayingChanged: (Boolean) -> Unit = {},
     visualizerSlot: (@Composable (Modifier) -> Unit)? = null,
     onParamsChanged: (NcsParams) -> Unit = {},
+    onAppSettingsChanged: (AppSettings) -> Unit = {},
     onToggleVisualizer: ((NcsParams) -> Unit)? = null,
 ) {
     val lyricsRepo = remember { LrclibLyricsRepository() }
@@ -144,12 +149,28 @@ fun AuralisApp(
         null
     }
 
-    var selectedPreset by remember { mutableStateOf(PresetId.FLUID_EDGE) }
+    var selectedPreset by remember { mutableStateOf(initialPreset) }
     var params by remember { mutableStateOf(initialParams) }
-    var displayMode by remember { mutableStateOf(DisplayMode.LYRICS_AND_VISUALIZER) }
+    var displayMode by remember { mutableStateOf(initialDisplayMode) }
     var settingsOpen by remember { mutableStateOf(false) }
     var activeTab by remember { mutableStateOf(SettingsTab.DISPLAY) }
-    var inactiveBlurDp by remember { mutableStateOf(4.5f) }
+    var inactiveBlurDp by remember { mutableStateOf(initialInactiveBlurDp) }
+
+    fun persistSettings(
+        nextParams: NcsParams = params,
+        nextMode: DisplayMode = displayMode,
+        nextBlur: Float = inactiveBlurDp,
+        nextPreset: PresetId = selectedPreset,
+    ) {
+        onAppSettingsChanged(
+            AppSettings(
+                params = nextParams,
+                displayModeName = nextMode.name,
+                inactiveBlurDp = nextBlur,
+                selectedPresetName = nextPreset.name,
+            ),
+        )
+    }
 
     // Top-right corner settings icon auto-hide state.
     var cornerIconVisible by remember { mutableStateOf(false) }
@@ -160,9 +181,10 @@ fun AuralisApp(
     var nowMs by remember { mutableLongStateOf(monotonicTimeMs()) }
     var syncOffsetMs by remember { mutableLongStateOf(0L) }
 
-    fun updateParams(next: NcsParams) {
+    fun updateParams(next: NcsParams, nextPreset: PresetId = selectedPreset) {
         params = next
         onParamsChanged(next)
+        persistSettings(nextParams = next, nextPreset = nextPreset)
     }
 
     fun revealCornerSettings() {
@@ -433,13 +455,19 @@ fun AuralisApp(
                                                 val selected = mode == displayMode
                                                 if (selected) {
                                                     Button(
-                                                        onClick = { displayMode = mode },
+                                                        onClick = {
+                                                            displayMode = mode
+                                                            persistSettings(nextMode = mode)
+                                                        },
                                                         colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
                                                         modifier = Modifier.fillMaxWidth(),
                                                     ) { Text(mode.label) }
                                                 } else {
                                                     OutlinedButton(
-                                                        onClick = { displayMode = mode },
+                                                        onClick = {
+                                                            displayMode = mode
+                                                            persistSettings(nextMode = mode)
+                                                        },
                                                         modifier = Modifier.fillMaxWidth(),
                                                     ) { Text(mode.label) }
                                                 }
@@ -584,6 +612,7 @@ fun AuralisApp(
                                                                     color = params.color,
                                                                     glowColor = params.glowColor,
                                                                 ),
+                                                                nextPreset = preset,
                                                             )
                                                         },
                                                         colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
@@ -599,6 +628,7 @@ fun AuralisApp(
                                                                     color = params.color,
                                                                     glowColor = params.glowColor,
                                                                 ),
+                                                                nextPreset = preset,
                                                             )
                                                         },
                                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -659,7 +689,10 @@ fun AuralisApp(
                                             )
                                             Slider(
                                                 value = inactiveBlurDp,
-                                                onValueChange = { inactiveBlurDp = it },
+                                                onValueChange = {
+                                                    inactiveBlurDp = it
+                                                    persistSettings(nextBlur = it)
+                                                },
                                                 valueRange = 0f..14f,
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
