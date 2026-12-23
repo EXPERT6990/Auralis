@@ -56,9 +56,9 @@ data class LyricsResult(
 class LrclibLyricsRepository(
     private val fetcher: suspend (String) -> String? = ::httpGetText,
     private val diskCache: LyricsCacheStore? = null,
+    private val cache: MutableMap<String, LyricsResult> = mutableMapOf(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val cache = mutableMapOf<String, LyricsResult>()
 
     fun clearCache() {
         cache.clear()
@@ -67,20 +67,29 @@ class LrclibLyricsRepository(
 
     fun cachedCount(): Int = diskCache?.entryCount() ?: cache.size
 
-    suspend fun fetchLyrics(track: TrackInfo): LyricsResult? {
+    /** Fast memory-then-disk cache lookup without hitting the network. */
+    fun getCached(track: TrackInfo): LyricsResult? {
         val title = track.title.trim()
         val artist = track.artist.trim()
         if (title.isEmpty()) return null
-
         val key = LyricsCacheKeys.keyFor(artist, title)
         cache[key]?.let { return it.copy(fromCache = true) }
-
         diskCache?.get(key)?.let { cached ->
             if (cached.lines.isNotEmpty() || cached.isInstrumental) {
                 cache[key] = cached
                 return cached.copy(fromCache = true)
             }
         }
+        return null
+    }
+
+    suspend fun fetchLyrics(track: TrackInfo): LyricsResult? {
+        val title = track.title.trim()
+        val artist = track.artist.trim()
+        if (title.isEmpty()) return null
+
+        val key = LyricsCacheKeys.keyFor(artist, title)
+        getCached(track)?.let { return it }
 
         val best = coroutineScope {
             val betterDeferred = async { fetchBetterLyrics(title, artist, track.durationMs) }

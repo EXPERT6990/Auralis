@@ -99,6 +99,8 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private val SharedProcessLyricsMemoryCache = mutableMapOf<String, LyricsResult>()
+
 private val AuralisColors = darkColorScheme(
     primary = Color(0xFF0D94FA),
     secondary = Color(0xFF4F46E5),
@@ -249,7 +251,12 @@ fun AuralisApp(
     onAppSettingsChanged: (AppSettings) -> Unit = {},
     onToggleVisualizer: ((NcsParams) -> Unit)? = null,
 ) {
-    val lyricsRepo = remember(lyricsCacheStore) { LrclibLyricsRepository(diskCache = lyricsCacheStore) }
+    val lyricsRepo = remember(lyricsCacheStore) {
+        LrclibLyricsRepository(
+            diskCache = lyricsCacheStore,
+            cache = SharedProcessLyricsMemoryCache,
+        )
+    }
     val presetJson = remember {
         Json {
             prettyPrint = true
@@ -536,6 +543,18 @@ fun AuralisApp(
                 "Media bridge not active on this platform yet"
             } else {
                 "Play a song to load synced lyrics"
+            }
+            return@LaunchedEffect
+        }
+        val cached = lyricsRepo.getCached(current)
+        if (cached != null) {
+            lyricsResult = cached
+            cacheEntryCount = lyricsRepo.cachedCount()
+            lyricsStatus = when {
+                cached.isInstrumental -> "Instrumental • ${cached.source} • cached"
+                cached.isWordSynced -> "Word-by-word sync • ${cached.source} • cached"
+                cached.isSynced -> "Line sync (word-interpolated) • ${cached.source} • cached"
+                else -> "Unsynced lyrics • ${cached.source} • cached"
             }
             return@LaunchedEffect
         }
