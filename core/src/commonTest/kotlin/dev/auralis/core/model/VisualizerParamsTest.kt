@@ -63,5 +63,13 @@ class VisualizerParamsTest {
         assertEquals(1, broken.colorTheme)
         assertEquals(0, broken.maxFps)
         assertTrue(broken.maxVal >= broken.minVal)
+
+        val highStyle = NcsParams.lowEndNcs().copy(visualizerStyle = 99).sanitized()
+        assertEquals(4, highStyle.visualizerStyle)
+        assertEquals(3, PresetId.LOW_END_NCS.toParams().visualizerStyle)
+        assertEquals(
+            "\"low_end_ncs\"",
+            Json.encodeToString(PresetId.LOW_END_NCS),
+        )
     }
 }

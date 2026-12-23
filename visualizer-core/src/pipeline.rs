@@ -8,6 +8,9 @@ use crate::params::NcsParams;
 pub trait VisualizerPipeline {
     fn name(&self) -> &'static str;
 
+    /// Optionally allocates lazy GPU resources when switching styles/modes at runtime.
+    fn prepare_for_params(&mut self, _device: &wgpu::Device, _params: &NcsParams) {}
+
     fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32, format: wgpu::TextureFormat);
 
     fn update(

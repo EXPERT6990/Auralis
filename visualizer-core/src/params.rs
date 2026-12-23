@@ -11,6 +11,8 @@ pub enum PresetId {
     ClassicBlue,
     /// High-density desktop showcase preset with wide glow.
     UltraSphere,
+    /// Ultra-low-cost single-pass NCS-style sphere for low-end/mobile devices.
+    LowEndNcs,
 }
 
 impl PresetId {
@@ -19,6 +21,7 @@ impl PresetId {
             Self::FluidEdge => "Fluid Edge",
             Self::ClassicBlue => "Classic Blue",
             Self::UltraSphere => "Ultra Sphere",
+            Self::LowEndNcs => "NCS Lite",
         }
     }
 
@@ -27,6 +30,7 @@ impl PresetId {
             Self::FluidEdge => NcsParams::fluid_edge(),
             Self::ClassicBlue => NcsParams::classic_blue(),
             Self::UltraSphere => NcsParams::ultra_sphere(),
+            Self::LowEndNcs => NcsParams::low_end_ncs(),
         }
     }
 }
@@ -98,7 +102,8 @@ pub struct NcsParams {
     /// Target frame rate cap for preview/overlay (0 = uncapped, default 60).
     #[serde(default = "default_max_fps")]
     pub max_fps: u32,
-    /// 0 = NCS Sphere, 1 = Fluid Edge, 2 = Sphere + Fluid Edge.
+    /// 0 = NCS Sphere, 1 = Fluid Edge, 2 = Sphere + Fluid Edge,
+    /// 3 = NCS Lite (low-end single-pass), 4 = NCS Lite + Fluid Edge.
     #[serde(default = "default_visualizer_style")]
     pub visualizer_style: u32,
     /// 0 = Custom / Default, 1 = Google Theme (dynamic rainbow palette).
@@ -125,46 +130,46 @@ impl NcsParams {
     pub fn fluid_edge() -> Self {
         Self {
             grid_type: 0,
-            particle_density: 0.75,
-            particle_size: 2.3,
+            particle_density: 0.78,
+            particle_size: 2.5,
             sphere_radius_ratio: 0.74,
-            sphere_feather: 0.42,
+            sphere_feather: 0.44,
             rotation_speed: 0.12,
 
             // Linear-space vivid electric blue (swapchain is sRGB).
-            color: [0.008, 0.28, 1.0],
-            opacity: 0.18,
+            color: [0.012, 0.36, 1.0],
+            opacity: 0.22,
             color_intensity_add_strength: 0.42,
-            anti_alias: 5.0,
-            particle_feather: 0.85,
+            anti_alias: 5.5,
+            particle_feather: 0.90,
             color_tracking: false,
 
-            glow_size_ratio: 0.026,
-            glow_intensity: 1.05,
+            glow_size_ratio: 0.028,
+            glow_intensity: 1.25,
             glow_directions: 12.0,
             glow_quality: 4.0,
-            glow_color: [0.006, 0.19, 1.0],
+            glow_color: [0.008, 0.26, 1.0],
             glow_blend_mode: 1,
             glow_brightness_offset: 0.0,
-            glow_light_strength: 0.52,
+            glow_light_strength: 0.56,
             glow_mix_alpha: 1.0,
 
             radius_audio_multiplier: 0.16,
             fractal_audio_mixing: 0.52,
-            fractal_audio_multiplier: 1.35,
+            fractal_audio_multiplier: 1.85,
 
-            octave_multiplier: 0.28,
+            octave_multiplier: 0.26,
             octave_scale: 1.0,
             complexity: 2,
-            f_scale: 1.15,
+            f_scale: 1.35,
             gamma: 1.0,
-            min_val: -1.5,
-            max_val: 1.5,
+            min_val: -1.8,
+            max_val: 1.8,
             offset: 0.0,
             noise_multiplier: 1.0,
             radial_displacement: false,
-            displace: [0.22, 0.19, 0.22],
-            flow: [0.0, 0.18, 0.0, 0.14],
+            displace: [0.36, 0.32, 0.44],
+            flow: [0.0, 0.18, 0.0, 0.16],
             max_fps: 60,
             visualizer_style: 2,
             color_theme: 0,
@@ -175,45 +180,45 @@ impl NcsParams {
     pub fn classic_blue() -> Self {
         Self {
             grid_type: 0,
-            particle_density: 0.92,
-            particle_size: 2.2,
+            particle_density: 0.98,
+            particle_size: 2.4,
             sphere_radius_ratio: 0.78,
             sphere_feather: 0.45,
             rotation_speed: 0.08,
 
-            color: [0.004, 0.22, 1.0],
-            opacity: 0.16,
-            color_intensity_add_strength: 0.36,
+            color: [0.010, 0.34, 1.0],
+            opacity: 0.20,
+            color_intensity_add_strength: 0.38,
             anti_alias: 5.0,
-            particle_feather: 0.78,
+            particle_feather: 0.85,
             color_tracking: false,
 
-            glow_size_ratio: 0.024,
-            glow_intensity: 0.95,
+            glow_size_ratio: 0.026,
+            glow_intensity: 1.20,
             glow_directions: 16.0,
             glow_quality: 5.0,
-            glow_color: [0.004, 0.15, 1.0],
+            glow_color: [0.008, 0.24, 1.0],
             glow_blend_mode: 1,
             glow_brightness_offset: 0.0,
-            glow_light_strength: 0.50,
+            glow_light_strength: 0.55,
             glow_mix_alpha: 1.0,
 
             radius_audio_multiplier: 0.14,
             fractal_audio_mixing: 0.50,
-            fractal_audio_multiplier: 1.5,
+            fractal_audio_multiplier: 2.1,
 
             octave_multiplier: 0.25,
             octave_scale: 1.0,
-            complexity: 2,
-            f_scale: 1.05,
+            complexity: 3,
+            f_scale: 1.25,
             gamma: 1.0,
-            min_val: -1.6,
-            max_val: 1.6,
+            min_val: -2.0,
+            max_val: 2.0,
             offset: 0.0,
             noise_multiplier: 1.0,
             radial_displacement: false,
-            displace: [0.26, 0.22, 0.25],
-            flow: [0.0, 0.14, 0.0, 0.12],
+            displace: [0.40, 0.35, 0.48],
+            flow: [0.0, 0.16, 0.0, 0.14],
             max_fps: 60,
             visualizer_style: 0,
             color_theme: 0,
@@ -225,46 +230,96 @@ impl NcsParams {
         Self {
             grid_type: 1,
             particle_density: 1.15,
-            particle_size: 2.4,
+            particle_size: 2.5,
             sphere_radius_ratio: 0.76,
             sphere_feather: 0.48,
             rotation_speed: 0.14,
 
-            color: [0.02, 0.34, 1.0],
-            opacity: 0.16,
+            color: [0.02, 0.40, 1.0],
+            opacity: 0.19,
             color_intensity_add_strength: 0.46,
             anti_alias: 6.0,
             particle_feather: 0.95,
             color_tracking: true,
 
-            glow_size_ratio: 0.034,
-            glow_intensity: 1.25,
+            glow_size_ratio: 0.032,
+            glow_intensity: 1.35,
             glow_directions: 16.0,
             glow_quality: 6.0,
-            glow_color: [0.06, 0.10, 1.0],
+            glow_color: [0.06, 0.18, 1.0],
             glow_blend_mode: 1,
             glow_brightness_offset: 0.03,
-            glow_light_strength: 0.55,
+            glow_light_strength: 0.58,
             glow_mix_alpha: 1.0,
 
             radius_audio_multiplier: 0.18,
             fractal_audio_mixing: 0.60,
-            fractal_audio_multiplier: 1.65,
+            fractal_audio_multiplier: 2.2,
 
-            octave_multiplier: 0.30,
+            octave_multiplier: 0.28,
             octave_scale: 1.08,
             complexity: 3,
-            f_scale: 1.25,
+            f_scale: 1.40,
+            gamma: 1.0,
+            min_val: -2.0,
+            max_val: 2.0,
+            offset: 0.0,
+            noise_multiplier: 1.0,
+            radial_displacement: false,
+            displace: [0.38, 0.34, 0.46],
+            flow: [0.04, 0.20, 0.02, 0.18],
+            max_fps: 60,
+            visualizer_style: 2,
+            color_theme: 0,
+        }
+    }
+
+    /// Ultra-low-cost single-pass NCS-style visualizer preset for budget phones and laptops.
+    /// Skips compute passes and atomic storage buffers completely.
+    pub fn low_end_ncs() -> Self {
+        Self {
+            grid_type: 0,
+            particle_density: 0.50,
+            particle_size: 2.2,
+            sphere_radius_ratio: 0.78,
+            sphere_feather: 0.44,
+            rotation_speed: 0.08,
+
+            color: [0.014, 0.40, 1.0],
+            opacity: 0.28,
+            color_intensity_add_strength: 0.42,
+            anti_alias: 5.0,
+            particle_feather: 0.85,
+            color_tracking: false,
+
+            glow_size_ratio: 0.024,
+            glow_intensity: 1.15,
+            glow_directions: 8.0,
+            glow_quality: 2.0,
+            glow_color: [0.008, 0.26, 1.0],
+            glow_blend_mode: 1,
+            glow_brightness_offset: 0.0,
+            glow_light_strength: 0.55,
+            glow_mix_alpha: 1.0,
+
+            radius_audio_multiplier: 0.14,
+            fractal_audio_mixing: 0.50,
+            fractal_audio_multiplier: 1.85,
+
+            octave_multiplier: 0.25,
+            octave_scale: 1.0,
+            complexity: 2,
+            f_scale: 1.35,
             gamma: 1.0,
             min_val: -1.8,
             max_val: 1.8,
             offset: 0.0,
             noise_multiplier: 1.0,
             radial_displacement: false,
-            displace: [0.25, 0.21, 0.24],
-            flow: [0.04, 0.20, 0.02, 0.16],
+            displace: [0.34, 0.30, 0.36],
+            flow: [0.0, 0.18, 0.0, 0.20],
             max_fps: 60,
-            visualizer_style: 2,
+            visualizer_style: 3,
             color_theme: 0,
         }
     }
@@ -315,6 +370,20 @@ impl NcsParams {
         treble: f32,
         energy: f32,
     ) -> NcsUniforms {
+        self.to_uniforms_with_fractal(width, height, time, bass, mid, treble, energy, energy)
+    }
+
+    pub fn to_uniforms_with_fractal(
+        &self,
+        width: u32,
+        height: u32,
+        time: f32,
+        bass: f32,
+        mid: f32,
+        treble: f32,
+        energy: f32,
+        fractal_audio: f32,
+    ) -> NcsUniforms {
         let grid_side = self.grid_side(width, height);
         NcsUniforms {
             resolution: [width as f32, height as f32],
@@ -364,7 +433,12 @@ impl NcsParams {
                 self.offset,
                 if self.radial_displacement { 1.0 } else { 0.0 },
             ],
-            displace: [self.displace[0], self.displace[1], self.displace[2], 0.0],
+            displace: [
+                self.displace[0],
+                self.displace[1],
+                self.displace[2],
+                fractal_audio.clamp(0.0, 2.5),
+            ],
             flow: self.flow,
             counts: [
                 grid_side,
@@ -374,12 +448,49 @@ impl NcsParams {
             ],
             flags: [
                 if self.color_tracking { 1 } else { 0 },
-                self.visualizer_style.min(2),
+                self.visualizer_style.min(4),
                 self.color_theme.min(1),
                 0,
             ],
         }
     }
+}
+
+/// Computes the 8-band sorted fractal audio response matching `NCS_Spectrum_GLava`'s
+/// band-reordering step once per frame on CPU instead of repeating it on every GPU particle.
+pub fn compute_glava_fractal_audio(spectrum: &[f32], mixing: f32) -> f32 {
+    if spectrum.is_empty() {
+        return 0.0;
+    }
+    let last = spectrum.len() - 1;
+    let sample = |norm: f32| -> f32 {
+        let idx = ((norm.clamp(0.0, 1.0)) * last as f32).round() as usize;
+        spectrum[idx.min(last)].clamp(0.0, 1.0)
+    };
+
+    let mut bands = [0.0f32; 8];
+    for (i, slot) in bands.iter_mut().enumerate() {
+        let p = 0.2 + i as f32 * 0.1;
+        *slot = sample(p).max(sample(p + 0.05));
+    }
+    bands.sort_by(|a, b| a.total_cmp(b));
+
+    let low_pair = bands[0] * bands[1];
+    let high_pair = bands[6] * bands[7];
+    let term_a = {
+        let base = high_pair - low_pair;
+        base + (high_pair - base) * bands[5]
+    };
+    let term_b = {
+        let delta = (bands[7] - bands[0]) + ((bands[6] - bands[3]) - (bands[7] - bands[0])) * high_pair;
+        let base = bands[6] * delta - low_pair.max(0.0).powf(1.05);
+        base + (high_pair - base) * (bands[5] * bands[4])
+    };
+    let m = mixing.clamp(0.0, 1.0);
+    // Add gentle root floor so mid-volume music still moves silky waves cleanly.
+    let sorted_mix = term_a + (term_b - term_a) * m;
+    let mean = bands.iter().sum::<f32>() / 8.0;
+    (sorted_mix * 0.72 + mean * 0.42).clamp(0.0, 1.8)
 }
 
 /// GPU-ready, 16-byte-aligned uniform buffer mirroring `Uniforms` in `shaders/ncs.wgsl`.
@@ -419,14 +530,44 @@ mod tests {
 
     #[test]
     fn presets_round_trip_json() {
-        for preset in [PresetId::FluidEdge, PresetId::ClassicBlue, PresetId::UltraSphere] {
+        for preset in [
+            PresetId::FluidEdge,
+            PresetId::ClassicBlue,
+            PresetId::UltraSphere,
+            PresetId::LowEndNcs,
+        ] {
             let params = preset.to_params();
             let json = serde_json::to_string(&params).expect("serialize preset");
             let decoded: NcsParams = serde_json::from_str(&json).expect("deserialize preset");
             assert_eq!(params.grid_type, decoded.grid_type);
             assert_eq!(params.complexity, decoded.complexity);
             assert_eq!(params.color_theme, decoded.color_theme);
+            assert_eq!(params.visualizer_style, decoded.visualizer_style);
         }
+        assert_eq!(PresetId::LowEndNcs.to_params().visualizer_style, 3);
+    }
+
+    #[test]
+    fn glava_fractal_audio_handles_silence_and_peaks() {
+        let silent = [0.0f32; 64];
+        assert_eq!(compute_glava_fractal_audio(&silent, 0.5), 0.0);
+        let quiet = [0.15f32; 64];
+        let quiet_val = compute_glava_fractal_audio(&quiet, 0.5);
+        let mut loud = [0.35f32; 64];
+        loud[50] = 0.95;
+        loud[56] = 0.90;
+        let val = compute_glava_fractal_audio(&loud, 0.5);
+        assert!(quiet_val > 0.0 && val > quiet_val && val <= 1.8, "unexpected fractal audio: quiet={quiet_val}, loud={val}");
+        assert_eq!(compute_glava_fractal_audio(&[], 0.5), 0.0);
+    }
+
+    #[test]
+    fn visualizer_style_accepts_lite_modes_and_clamps_above_four() {
+        let mut p = NcsParams::low_end_ncs();
+        p.visualizer_style = 4;
+        assert_eq!(p.to_uniforms(640, 360, 0.0, 0.0, 0.0, 0.0, 0.0).flags[1], 4);
+        p.visualizer_style = 99;
+        assert_eq!(p.to_uniforms(640, 360, 0.0, 0.0, 0.0, 0.0, 0.0).flags[1], 4);
     }
 
     #[test]

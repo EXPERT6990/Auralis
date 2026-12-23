@@ -106,8 +106,10 @@ private val FpsOptions = listOf(30, 60, 90, 120, 144)
 
 private val StyleOptions = listOf(
     0 to "NCS Sphere",
-    1 to "Fluid Edge",
     2 to "Sphere + Edge",
+    3 to "NCS Lite",
+    4 to "Lite + Edge",
+    1 to "Fluid Edge",
 )
 
 private val ColorSwatches = listOf(
@@ -177,6 +179,14 @@ private enum class SettingsTab(val label: String) {
     AUDIO("Audio"),
 }
 
+private enum class VisualizerSection(val label: String) {
+    PRESETS("Style"),
+    COLOR_GLOW("Color & Glow"),
+    SPHERE_GRID("Sphere & Grid"),
+    MOTION_AUDIO("Motion & Audio"),
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuralisApp(
     initialParams: NcsParams = PresetId.FLUID_EDGE.toParams(),
@@ -244,6 +254,7 @@ fun AuralisApp(
     var displayMode by remember { mutableStateOf(initialDisplayMode) }
     var settingsOpen by remember { mutableStateOf(false) }
     var activeTab by remember { mutableStateOf(SettingsTab.DISPLAY) }
+    var activeVizSection by remember { mutableStateOf(VisualizerSection.PRESETS) }
     var inactiveBlurDp by remember { mutableStateOf(initialInactiveBlurDp) }
     var lyricFontScale by remember { mutableStateOf(initialLyricFontScale.coerceIn(0.75f, 1.45f)) }
     var scrimOpacity by remember { mutableStateOf(initialScrimOpacity.coerceIn(0.0f, 0.75f)) }
@@ -1107,6 +1118,11 @@ fun AuralisApp(
                                                 }
                                             }
                                         }
+                                        Text(
+                                            text = "Tip: Choose NCS Lite in the Visualizer tab for ultra-low GPU/battery use on budget devices.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF94A3B8),
+                                        )
 
                                         if (onToggleOverlay != null || overlayStatus != null) {
                                             Spacer(Modifier.height(4.dp))
@@ -1188,342 +1204,522 @@ fun AuralisApp(
                                     }
 
                                     SettingsTab.VISUALIZER -> {
-                                        Text("Visualizer Style", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            StyleOptions.forEach { (styleId, label) ->
-                                                val selected = params.visualizerStyle == styleId
+                                        val isLiteStyle = params.visualizerStyle == 1 ||
+                                            params.visualizerStyle == 3 ||
+                                            params.visualizerStyle == 4
+                                        val styleSummary = when (params.visualizerStyle) {
+                                            0 -> "Full GPU atomic particle sphere (highest visual fidelity, matches NCS GLava)."
+                                            1 -> "Smooth rounded edge-only glow — zero compute shaders, lowest GPU use."
+                                            2 -> "Full GPU atomic particle sphere combined with rounded Fluid Edge glow."
+                                            3 -> "Single-pass NCS-style sphere — zero compute/atomics (~4x faster, ideal for low-end devices)."
+                                            else -> "Single-pass NCS-style sphere + rounded Fluid Edge glow (zero compute/atomics)."
+                                        }
+
+                                        // Sub-category bar inside Visualizer tab
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            VisualizerSection.entries.forEach { sec ->
+                                                val selected = sec == activeVizSection
                                                 if (selected) {
                                                     Button(
-                                                        onClick = { updateParams(params.copy(visualizerStyle = styleId)) },
-                                                        colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
+                                                        onClick = { activeVizSection = sec },
+                                                        colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.secondary),
                                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                        modifier = Modifier.weight(1f),
-                                                    ) { Text(label, maxLines = 1, fontSize = 11.sp) }
+                                                    ) { Text(sec.label, maxLines = 1, fontSize = 11.sp) }
                                                 } else {
                                                     OutlinedButton(
-                                                        onClick = { updateParams(params.copy(visualizerStyle = styleId)) },
+                                                        onClick = { activeVizSection = sec },
                                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                        modifier = Modifier.weight(1f),
-                                                    ) { Text(label, maxLines = 1, fontSize = 11.sp) }
+                                                    ) { Text(sec.label, maxLines = 1, fontSize = 11.sp) }
                                                 }
                                             }
                                         }
 
-                                        Text("Color", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-                                        if (isGoogleTheme) {
-                                            Text(
-                                                text = "Google Theme active — picking a swatch or RGB slider switches back to Custom.",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFF94A3B8),
-                                            )
-                                        } else if (ambientTintEnabled && ambientSyncVisualizer && ambientColors != null) {
-                                            Text(
-                                                text = "Synced to album art — picking a swatch or RGB slider switches back to manual color.",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFF94A3B8),
-                                            )
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            ColorSwatches.forEach { (_, rgb) ->
-                                                val swatchCol = Color(rgb[0], rgb[1], rgb[2])
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(28.dp)
-                                                        .clip(CircleShape)
-                                                        .background(swatchCol)
-                                                        .border(
-                                                            width = 1.5.dp,
-                                                            color = Color.White.copy(alpha = 0.65f),
-                                                            shape = CircleShape,
-                                                        )
-                                                        .clickable {
-                                                            val glow = rgb.map { (it * 0.78f).coerceIn(0f, 1f) }
+                                        when (activeVizSection) {
+                                            VisualizerSection.PRESETS -> {
+                                                Text("Render Engine & Style", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) {
+                                                    StyleOptions.forEach { (styleId, label) ->
+                                                        val selected = params.visualizerStyle == styleId
+                                                        if (selected) {
+                                                            Button(
+                                                                onClick = { updateParams(params.copy(visualizerStyle = styleId)) },
+                                                                colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                            ) { Text(label, maxLines = 1, fontSize = 11.sp) }
+                                                        } else {
+                                                            OutlinedButton(
+                                                                onClick = { updateParams(params.copy(visualizerStyle = styleId)) },
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                            ) { Text(label, maxLines = 1, fontSize = 11.sp) }
+                                                        }
+                                                    }
+                                                }
+                                                Text(
+                                                    text = styleSummary,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Color(0xFF94A3B8),
+                                                )
+
+                                                Text("Built-in Presets", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) {
+                                                    PresetId.entries.forEach { preset ->
+                                                        val active = preset == selectedPreset
+                                                        val applyPreset = {
+                                                            selectedPreset = preset
                                                             updateParams(
-                                                                params.copy(color = rgb, glowColor = glow),
+                                                                preset.toParams().copy(
+                                                                    maxFps = params.maxFps,
+                                                                    color = params.color,
+                                                                    glowColor = params.glowColor,
+                                                                ),
+                                                                nextPreset = preset,
+                                                            )
+                                                        }
+                                                        if (active) {
+                                                            Button(
+                                                                onClick = applyPreset,
+                                                                colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                            ) { Text(preset.displayName, fontSize = 12.sp) }
+                                                        } else {
+                                                            OutlinedButton(
+                                                                onClick = applyPreset,
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                            ) { Text(preset.displayName, fontSize = 12.sp) }
+                                                        }
+                                                    }
+                                                }
+
+                                                Spacer(Modifier.height(4.dp))
+                                                Text("Custom Named Presets", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    OutlinedTextField(
+                                                        value = newPresetName,
+                                                        onValueChange = { newPresetName = it },
+                                                        label = { Text("Preset name", fontSize = 12.sp) },
+                                                        singleLine = true,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    Button(
+                                                        onClick = {
+                                                            val trimmed = newPresetName.trim()
+                                                            if (trimmed.isNotEmpty()) {
+                                                                val nextList = customPresets
+                                                                    .filterNot { it.name.equals(trimmed, ignoreCase = true) } +
+                                                                    NamedPreset(trimmed, params)
+                                                                customPresets = nextList
+                                                                newPresetName = ""
+                                                                persistSettings(nextCustomPresets = nextList)
+                                                            }
+                                                        },
+                                                        enabled = newPresetName.trim().isNotEmpty(),
+                                                    ) { Text("Save") }
+                                                }
+                                                if (customPresets.isNotEmpty()) {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        customPresets.forEach { preset ->
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                            ) {
+                                                                OutlinedButton(
+                                                                    onClick = {
+                                                                        val nextTheme = if (preset.params.colorTheme == ColorThemeMode.GOOGLE.themeId) {
+                                                                            ColorThemeMode.GOOGLE
+                                                                        } else {
+                                                                            ColorThemeMode.CUSTOM
+                                                                        }
+                                                                        updateParams(
+                                                                            preset.params,
+                                                                            nextColorTheme = nextTheme,
+                                                                            nextAmbientSync = false,
+                                                                        )
+                                                                    },
+                                                                    modifier = Modifier.weight(1f),
+                                                                ) { Text(preset.name, maxLines = 1, fontSize = 12.sp) }
+                                                                OutlinedButton(
+                                                                    onClick = {
+                                                                        val nextList = customPresets.filterNot { it.name == preset.name }
+                                                                        customPresets = nextList
+                                                                        persistSettings(nextCustomPresets = nextList)
+                                                                    },
+                                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                                ) { Text("✕", fontSize = 12.sp) }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                OutlinedButton(
+                                                    onClick = { presetJsonExpanded = !presetJsonExpanded },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) {
+                                                    Text(if (presetJsonExpanded) "Hide JSON Import / Export" else "Import / Export Preset JSON")
+                                                }
+                                                if (presetJsonExpanded) {
+                                                    OutlinedTextField(
+                                                        value = presetJsonText,
+                                                        onValueChange = { presetJsonText = it },
+                                                        label = { Text("NcsParams JSON", fontSize = 12.sp) },
+                                                        minLines = 3,
+                                                        maxLines = 6,
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        OutlinedButton(
+                                                            onClick = {
+                                                                presetJsonText = presetJson.encodeToString(params)
+                                                                presetJsonStatus = "Exported current preset JSON."
+                                                            },
+                                                            modifier = Modifier.weight(1f),
+                                                        ) { Text("Export Current") }
+                                                        Button(
+                                                            onClick = {
+                                                                if (presetJsonText.isBlank()) {
+                                                                    presetJsonStatus = "Paste NcsParams JSON first."
+                                                                } else {
+                                                                    val parsed = runCatching {
+                                                                        presetJson.decodeFromString<NcsParams>(presetJsonText)
+                                                                    }.getOrNull()
+                                                                    if (parsed != null) {
+                                                                        val safe = parsed.sanitized()
+                                                                        val nextTheme = if (safe.colorTheme == ColorThemeMode.GOOGLE.themeId) {
+                                                                            ColorThemeMode.GOOGLE
+                                                                        } else {
+                                                                            ColorThemeMode.CUSTOM
+                                                                        }
+                                                                        updateParams(
+                                                                            safe,
+                                                                            nextColorTheme = nextTheme,
+                                                                            nextAmbientSync = false,
+                                                                        )
+                                                                        presetJsonStatus = if (safe == parsed) {
+                                                                            "Imported and applied preset JSON."
+                                                                        } else {
+                                                                            "Imported preset JSON (clamped invalid values for safety)."
+                                                                        }
+                                                                    } else {
+                                                                        presetJsonStatus = "Invalid JSON — check format and try again."
+                                                                    }
+                                                                }
+                                                            },
+                                                            modifier = Modifier.weight(1f),
+                                                        ) { Text("Import JSON") }
+                                                    }
+                                                    if (presetJsonStatus != null) {
+                                                        Text(
+                                                            text = presetJsonStatus.orEmpty(),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = Color(0xFF94A3B8),
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            VisualizerSection.COLOR_GLOW -> {
+                                                Text("Core Color", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                if (isGoogleTheme) {
+                                                    Text(
+                                                        text = "Google Theme active — picking a swatch or RGB slider switches back to Custom.",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF94A3B8),
+                                                    )
+                                                } else if (ambientTintEnabled && ambientSyncVisualizer && ambientColors != null) {
+                                                    Text(
+                                                        text = "Synced to album art — picking a swatch or RGB slider switches back to manual color.",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF94A3B8),
+                                                    )
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    ColorSwatches.forEach { (_, rgb) ->
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(28.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color(rgb[0], rgb[1], rgb[2]))
+                                                                .border(1.5.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                                                                .clickable {
+                                                                    val glow = rgb.map { (it * 0.78f).coerceIn(0f, 1f) }
+                                                                    updateParams(
+                                                                        params.copy(color = rgb, glowColor = glow),
+                                                                        nextColorTheme = ColorThemeMode.CUSTOM,
+                                                                        nextAmbientSync = false,
+                                                                    )
+                                                                },
+                                                        )
+                                                    }
+                                                }
+                                                val curR = params.color.getOrElse(0) { 0.012f }.coerceIn(0f, 1f)
+                                                val curG = params.color.getOrElse(1) { 0.36f }.coerceIn(0f, 1f)
+                                                val curB = params.color.getOrElse(2) { 1.0f }.coerceIn(0f, 1f)
+                                                ParamSlider("Core Red", curR, 0f..1f) { r ->
+                                                    val next = listOf(r, curG, curB)
+                                                    updateParams(params.copy(color = next), nextColorTheme = ColorThemeMode.CUSTOM, nextAmbientSync = false)
+                                                }
+                                                ParamSlider("Core Green", curG, 0f..1f) { g ->
+                                                    val next = listOf(curR, g, curB)
+                                                    updateParams(params.copy(color = next), nextColorTheme = ColorThemeMode.CUSTOM, nextAmbientSync = false)
+                                                }
+                                                ParamSlider("Core Blue", curB, 0f..1f) { b ->
+                                                    val next = listOf(curR, curG, b)
+                                                    updateParams(params.copy(color = next), nextColorTheme = ColorThemeMode.CUSTOM, nextAmbientSync = false)
+                                                }
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text("Glow Color", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            updateParams(
+                                                                params.copy(glowColor = listOf(curR, curG, curB).map { (it * 0.78f).coerceIn(0f, 1f) }),
                                                                 nextColorTheme = ColorThemeMode.CUSTOM,
                                                                 nextAmbientSync = false,
                                                             )
                                                         },
-                                                )
-                                            }
-                                        }
-                                        val curR = params.color.getOrElse(0) { 0.008f }.coerceIn(0f, 1f)
-                                        val curG = params.color.getOrElse(1) { 0.28f }.coerceIn(0f, 1f)
-                                        val curB = params.color.getOrElse(2) { 1.0f }.coerceIn(0f, 1f)
-                                        ParamSlider("Red", curR, 0f..1f) { r ->
-                                            val next = listOf(r, curG, curB)
-                                            updateParams(
-                                                params.copy(color = next, glowColor = next.map { it * 0.78f }),
-                                                nextColorTheme = ColorThemeMode.CUSTOM,
-                                                nextAmbientSync = false,
-                                            )
-                                        }
-                                        ParamSlider("Green", curG, 0f..1f) { g ->
-                                            val next = listOf(curR, g, curB)
-                                            updateParams(
-                                                params.copy(color = next, glowColor = next.map { it * 0.78f }),
-                                                nextColorTheme = ColorThemeMode.CUSTOM,
-                                                nextAmbientSync = false,
-                                            )
-                                        }
-                                        ParamSlider("Blue", curB, 0f..1f) { b ->
-                                            val next = listOf(curR, curG, b)
-                                            updateParams(
-                                                params.copy(color = next, glowColor = next.map { it * 0.78f }),
-                                                nextColorTheme = ColorThemeMode.CUSTOM,
-                                                nextAmbientSync = false,
-                                            )
-                                        }
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                    ) { Text("Match Core", fontSize = 11.sp) }
+                                                }
+                                                val gR = params.glowColor.getOrElse(0) { 0.008f }.coerceIn(0f, 1f)
+                                                val gG = params.glowColor.getOrElse(1) { 0.26f }.coerceIn(0f, 1f)
+                                                val gB = params.glowColor.getOrElse(2) { 1.0f }.coerceIn(0f, 1f)
+                                                ParamSlider("Glow Red", gR, 0f..1f) { r ->
+                                                    updateParams(params.copy(glowColor = listOf(r, gG, gB)), nextColorTheme = ColorThemeMode.CUSTOM, nextAmbientSync = false)
+                                                }
+                                                ParamSlider("Glow Green", gG, 0f..1f) { g ->
+                                                    updateParams(params.copy(glowColor = listOf(gR, g, gB)), nextColorTheme = ColorThemeMode.CUSTOM, nextAmbientSync = false)
+                                                }
+                                                ParamSlider("Glow Blue", gB, 0f..1f) { b ->
+                                                    updateParams(params.copy(glowColor = listOf(gR, gG, b)), nextColorTheme = ColorThemeMode.CUSTOM, nextAmbientSync = false)
+                                                }
 
-                                        Text("Presets", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            PresetId.entries.forEach { preset ->
-                                                val active = preset == selectedPreset
-                                                if (active) {
-                                                    Button(
-                                                        onClick = {
-                                                            selectedPreset = preset
-                                                            updateParams(
-                                                                preset.toParams().copy(
-                                                                    maxFps = params.maxFps,
-                                                                    color = params.color,
-                                                                    glowColor = params.glowColor,
-                                                                ),
-                                                                nextPreset = preset,
-                                                            )
-                                                        },
-                                                        colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
-                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                    ) { Text(preset.displayName, fontSize = 12.sp) }
+                                                Text("Blending & Glow", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                ParamSlider("Opacity", params.opacity, 0.04f..0.60f) {
+                                                    updateParams(params.copy(opacity = it))
+                                                }
+                                                ParamSlider("Overlap Strength", params.colorIntensityAddStrength, 0.0f..1.25f) {
+                                                    updateParams(params.copy(colorIntensityAddStrength = it))
+                                                }
+                                                ParamSlider("Glow Intensity", params.glowIntensity, 0.0f..2.5f) {
+                                                    updateParams(params.copy(glowIntensity = it))
+                                                }
+                                                LabeledSlider(
+                                                    label = "Glow Size: ${(params.glowSizeRatio * 1000).roundToInt() / 10.0}%",
+                                                    value = params.glowSizeRatio,
+                                                    range = 0.005f..0.06f,
+                                                    onChange = { updateParams(params.copy(glowSizeRatio = it)) },
+                                                )
+                                                ParamSlider("Glow Light Strength", params.glowLightStrength, 0.0f..1.2f) {
+                                                    updateParams(params.copy(glowLightStrength = it))
+                                                }
+                                                LabeledSlider(
+                                                    label = "Brightness Offset: ${((params.glowBrightnessOffset * 100).roundToInt()) / 100.0}",
+                                                    value = params.glowBrightnessOffset,
+                                                    range = -0.30f..0.60f,
+                                                    onChange = { updateParams(params.copy(glowBrightnessOffset = it)) },
+                                                )
+                                                if (!isLiteStyle) {
+                                                    LabeledSlider(
+                                                        label = "Glow Directions (Full): ${params.glowDirections.roundToInt()}",
+                                                        value = params.glowDirections,
+                                                        range = 6f..24f,
+                                                        onChange = { updateParams(params.copy(glowDirections = it.roundToInt().toFloat())) },
+                                                    )
+                                                    LabeledSlider(
+                                                        label = "Glow Quality (Full): ${params.glowQuality.roundToInt()}",
+                                                        value = params.glowQuality,
+                                                        range = 1f..8f,
+                                                        onChange = { updateParams(params.copy(glowQuality = it.roundToInt().toFloat())) },
+                                                    )
                                                 } else {
-                                                    OutlinedButton(
-                                                        onClick = {
-                                                            selectedPreset = preset
-                                                            updateParams(
-                                                                preset.toParams().copy(
-                                                                    maxFps = params.maxFps,
-                                                                    color = params.color,
-                                                                    glowColor = params.glowColor,
-                                                                ),
-                                                                nextPreset = preset,
-                                                            )
-                                                        },
-                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                    ) { Text(preset.displayName, fontSize = 12.sp) }
+                                                    Text(
+                                                        text = "Glow directions & multi-tap quality are bypassed in Lite/Edge modes for maximum speed.",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF94A3B8),
+                                                    )
                                                 }
-                                            }
-                                        }
-
-                                        ParamSlider("Particle Density", params.particleDensity, 0.2f..2.0f) {
-                                            updateParams(params.copy(particleDensity = it))
-                                        }
-                                        ParamSlider("Opacity", params.opacity, 0.04f..0.45f) {
-                                            updateParams(params.copy(opacity = it))
-                                        }
-                                        ParamSlider("Glow Intensity", params.glowIntensity, 0.0f..2.5f) {
-                                            updateParams(params.copy(glowIntensity = it))
-                                        }
-                                        LabeledSlider(
-                                            label = "Glow Size: ${(params.glowSizeRatio * 1000).roundToInt() / 10.0}%",
-                                            value = params.glowSizeRatio,
-                                            range = 0.005f..0.06f,
-                                            onChange = { updateParams(params.copy(glowSizeRatio = it)) },
-                                        )
-                                        ParamSlider("Sphere Radius", params.sphereRadiusRatio, 0.25f..0.92f) {
-                                            updateParams(params.copy(sphereRadiusRatio = it))
-                                        }
-                                        ParamSlider("Sphere Feather", params.sphereFeather, 0.08f..0.95f) {
-                                            updateParams(params.copy(sphereFeather = it))
-                                        }
-                                        ParamSlider("Audio Reaction", params.fractalAudioMultiplier, 0.0f..3.0f) {
-                                            updateParams(params.copy(fractalAudioMultiplier = it))
-                                        }
-                                        val curFlowEvo = params.flow.getOrElse(3) { 0.14f }
-                                        ParamSlider("Flow Speed", curFlowEvo, 0.0f..0.60f) { evo ->
-                                            val f = listOf(
-                                                params.flow.getOrElse(0) { 0f },
-                                                params.flow.getOrElse(1) { 0.18f },
-                                                params.flow.getOrElse(2) { 0f },
-                                                evo,
-                                            )
-                                            updateParams(params.copy(flow = f))
-                                        }
-                                        val curDispAvg = if (params.displace.isEmpty()) 0.21f else params.displace.average().toFloat()
-                                        ParamSlider("Displacement", curDispAvg, 0.0f..0.55f) { nextDisp ->
-                                            val prevMax = params.displace.maxOrNull()?.takeIf { it > 0.001f }
-                                            val nextList = if (prevMax != null && curDispAvg > 0.001f) {
-                                                val scale = nextDisp / curDispAvg
-                                                params.displace.map { (it * scale).coerceIn(0f, 0.75f) }
-                                            } else {
-                                                listOf(nextDisp, nextDisp * 0.86f, nextDisp)
-                                            }
-                                            updateParams(params.copy(displace = nextList))
-                                        }
-                                        ParamSlider("Octave Detail", params.octaveMultiplier, 0.05f..0.75f) {
-                                            updateParams(params.copy(octaveMultiplier = it))
-                                        }
-
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedButton(onClick = {
-                                                updateParams(params.copy(gridType = if (params.gridType == 0) 1 else 0))
-                                            }) {
-                                                Text(if (params.gridType == 0) "Grid: Flat Sheet" else "Grid: Polar Rings")
-                                            }
-                                            OutlinedButton(onClick = {
-                                                updateParams(params.copy(colorTracking = !params.colorTracking))
-                                            }) {
-                                                Text(if (params.colorTracking) "ColorTrack: ON" else "ColorTrack: OFF")
-                                            }
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedButton(onClick = {
-                                                updateParams(params.copy(glowBlendMode = if (params.glowBlendMode == 1) 0 else 1))
-                                            }) {
-                                                Text(if (params.glowBlendMode == 1) "Glow: Additive" else "Glow: Alpha Mix")
-                                            }
-                                            OutlinedButton(onClick = {
-                                                updateParams(params.copy(radialDisplacement = !params.radialDisplacement))
-                                            }) {
-                                                Text(if (params.radialDisplacement) "Radial: ON" else "Radial: OFF")
-                                            }
-                                        }
-
-                                        Spacer(Modifier.height(4.dp))
-                                        Text("Custom Named Presets", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            OutlinedTextField(
-                                                value = newPresetName,
-                                                onValueChange = { newPresetName = it },
-                                                label = { Text("Preset name", fontSize = 12.sp) },
-                                                singleLine = true,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Button(
-                                                onClick = {
-                                                    val trimmed = newPresetName.trim()
-                                                    if (trimmed.isNotEmpty()) {
-                                                        val nextList = customPresets
-                                                            .filterNot { it.name.equals(trimmed, ignoreCase = true) } +
-                                                            NamedPreset(trimmed, params)
-                                                        customPresets = nextList
-                                                        newPresetName = ""
-                                                        persistSettings(nextCustomPresets = nextList)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    OutlinedButton(onClick = {
+                                                        updateParams(params.copy(glowBlendMode = if (params.glowBlendMode == 1) 0 else 1))
+                                                    }) {
+                                                        Text(if (params.glowBlendMode == 1) "Glow: Additive" else "Glow: Alpha Mix")
                                                     }
-                                                },
-                                                enabled = newPresetName.trim().isNotEmpty(),
-                                            ) {
-                                                Text("Save")
-                                            }
-                                        }
-                                        if (customPresets.isNotEmpty()) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                customPresets.forEach { preset ->
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        OutlinedButton(
-                                                            onClick = {
-                                                                val nextTheme = if (preset.params.colorTheme == ColorThemeMode.GOOGLE.themeId) {
-                                                                    ColorThemeMode.GOOGLE
-                                                                } else {
-                                                                    ColorThemeMode.CUSTOM
-                                                                }
-                                                                updateParams(
-                                                                    preset.params,
-                                                                    nextColorTheme = nextTheme,
-                                                                    nextAmbientSync = false,
-                                                                )
-                                                            },
-                                                            modifier = Modifier.weight(1f),
-                                                        ) {
-                                                            Text(preset.name, maxLines = 1, fontSize = 12.sp)
-                                                        }
-                                                        OutlinedButton(
-                                                            onClick = {
-                                                                val nextList = customPresets.filterNot { it.name == preset.name }
-                                                                customPresets = nextList
-                                                                persistSettings(nextCustomPresets = nextList)
-                                                            },
-                                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                        ) {
-                                                            Text("✕", fontSize = 12.sp)
-                                                        }
+                                                    OutlinedButton(onClick = {
+                                                        updateParams(params.copy(colorTracking = !params.colorTracking))
+                                                    }) {
+                                                        Text(if (params.colorTracking) "ColorTrack: ON" else "ColorTrack: OFF")
                                                     }
                                                 }
                                             }
-                                        }
 
-                                        OutlinedButton(
-                                            onClick = { presetJsonExpanded = !presetJsonExpanded },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            Text(if (presetJsonExpanded) "Hide JSON Import / Export" else "Import / Export Preset JSON")
-                                        }
-                                        if (presetJsonExpanded) {
-                                            OutlinedTextField(
-                                                value = presetJsonText,
-                                                onValueChange = { presetJsonText = it },
-                                                label = { Text("NcsParams JSON", fontSize = 12.sp) },
-                                                minLines = 3,
-                                                maxLines = 6,
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        presetJsonText = presetJson.encodeToString(params)
-                                                        presetJsonStatus = "Exported current preset JSON."
-                                                    },
-                                                    modifier = Modifier.weight(1f),
-                                                ) { Text("Export Current") }
-                                                Button(
-                                                    onClick = {
-                                                        if (presetJsonText.isBlank()) {
-                                                            presetJsonStatus = "Paste NcsParams JSON first."
-                                                        } else {
-                                                            val parsed = runCatching {
-                                                                presetJson.decodeFromString<NcsParams>(presetJsonText)
-                                                            }.getOrNull()
-                                                            if (parsed != null) {
-                                                                val safe = parsed.sanitized()
-                                                                val nextTheme = if (safe.colorTheme == ColorThemeMode.GOOGLE.themeId) {
-                                                                    ColorThemeMode.GOOGLE
-                                                                } else {
-                                                                    ColorThemeMode.CUSTOM
-                                                                }
-                                                                updateParams(
-                                                                    safe,
-                                                                    nextColorTheme = nextTheme,
-                                                                    nextAmbientSync = false,
-                                                                )
-                                                                presetJsonStatus = if (safe == parsed) {
-                                                                    "Imported and applied preset JSON."
-                                                                } else {
-                                                                    "Imported preset JSON (clamped invalid values for safety)."
-                                                                }
-                                                            } else {
-                                                                presetJsonStatus = "Invalid JSON — check format and try again."
-                                                            }
-                                                        }
-                                                    },
-                                                    modifier = Modifier.weight(1f),
-                                                ) { Text("Import JSON") }
-                                            }
-                                            if (presetJsonStatus != null) {
-                                                Text(
-                                                    text = presetJsonStatus.orEmpty(),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = Color(0xFF94A3B8),
+                                            VisualizerSection.SPHERE_GRID -> {
+                                                Text("Grid & Particles", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                if (params.visualizerStyle == 1) {
+                                                    Text(
+                                                        text = "Fluid Edge mode renders border glow only — switch to NCS Sphere or NCS Lite to see sphere and particle changes.",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF94A3B8),
+                                                    )
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    OutlinedButton(onClick = {
+                                                        updateParams(params.copy(gridType = if (params.gridType == 0) 1 else 0))
+                                                    }) {
+                                                        Text(if (params.gridType == 0) "Grid: Flat Sheet" else "Grid: Polar Rings")
+                                                    }
+                                                    OutlinedButton(onClick = {
+                                                        updateParams(params.copy(radialDisplacement = !params.radialDisplacement))
+                                                    }) {
+                                                        Text(if (params.radialDisplacement) "Radial: ON" else "Radial: OFF")
+                                                    }
+                                                }
+                                                if (!isLiteStyle) {
+                                                    ParamSlider("Particle Density (Full)", params.particleDensity, 0.2f..2.0f) {
+                                                        updateParams(params.copy(particleDensity = it))
+                                                    }
+                                                } else {
+                                                    Text(
+                                                        text = "Particle density is fixed/analytic in NCS Lite (zero particle scatter pass).",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF94A3B8),
+                                                    )
+                                                }
+                                                LabeledSlider(
+                                                    label = "Particle Size: ${(params.particleSize * 10).roundToInt() / 10.0}",
+                                                    value = params.particleSize,
+                                                    range = 0.8f..5.5f,
+                                                    onChange = { updateParams(params.copy(particleSize = it)) },
                                                 )
+                                                ParamSlider("Particle Feather", params.particleFeather, 0.15f..2.0f) {
+                                                    updateParams(params.copy(particleFeather = it))
+                                                }
+
+                                                Text("Sphere Boundary", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                ParamSlider("Sphere Radius", params.sphereRadiusRatio, 0.25f..0.92f) {
+                                                    updateParams(params.copy(sphereRadiusRatio = it))
+                                                }
+                                                ParamSlider("Sphere Feather", params.sphereFeather, 0.08f..0.95f) {
+                                                    updateParams(params.copy(sphereFeather = it))
+                                                }
+                                                LabeledSlider(
+                                                    label = "Edge Anti-Alias: ${(params.antiAlias * 10).roundToInt() / 10.0}",
+                                                    value = params.antiAlias,
+                                                    range = 0.5f..10.0f,
+                                                    onChange = { updateParams(params.copy(antiAlias = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Rotation Speed: ${((params.rotationSpeed * 100).roundToInt()) / 100.0}",
+                                                    value = params.rotationSpeed,
+                                                    range = -0.8f..0.8f,
+                                                    onChange = { updateParams(params.copy(rotationSpeed = it)) },
+                                                )
+                                            }
+
+                                            VisualizerSection.MOTION_AUDIO -> {
+                                                Text("Audio Reactivity", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                ParamSlider("Bass Radius Pulse", params.radiusAudioMultiplier, 0.0f..0.45f) {
+                                                    updateParams(params.copy(radiusAudioMultiplier = it))
+                                                }
+                                                ParamSlider("Fractal Audio Mix", params.fractalAudioMixing, 0.0f..1.0f) {
+                                                    updateParams(params.copy(fractalAudioMixing = it))
+                                                }
+                                                ParamSlider("Audio Reaction", params.fractalAudioMultiplier, 0.0f..3.5f) {
+                                                    updateParams(params.copy(fractalAudioMultiplier = it))
+                                                }
+
+                                                Text("Fractal Field", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                if (params.visualizerStyle == 3 || params.visualizerStyle == 4) {
+                                                    Text(
+                                                        text = "In NCS Lite, Complexity controls silk curtain layers (up to 4) for fast single-pass rendering.",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF94A3B8),
+                                                    )
+                                                }
+                                                LabeledSlider(
+                                                    label = "Complexity (Octaves / Layers): ${params.complexity}",
+                                                    value = params.complexity.toFloat(),
+                                                    range = 1f..5f,
+                                                    onChange = { updateParams(params.copy(complexity = it.roundToInt())) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Fractal Scale: ${(params.fScale * 100).roundToInt() / 100.0}",
+                                                    value = params.fScale,
+                                                    range = 0.4f..3.0f,
+                                                    onChange = { updateParams(params.copy(fScale = it)) },
+                                                )
+                                                ParamSlider("Octave Detail", params.octaveMultiplier, 0.05f..0.75f) {
+                                                    updateParams(params.copy(octaveMultiplier = it))
+                                                }
+                                                LabeledSlider(
+                                                    label = "Octave Scale: ${(params.octaveScale * 100).roundToInt() / 100.0}",
+                                                    value = params.octaveScale,
+                                                    range = 0.6f..2.2f,
+                                                    onChange = { updateParams(params.copy(octaveScale = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Noise Gamma: ${(params.gamma * 100).roundToInt() / 100.0}",
+                                                    value = params.gamma,
+                                                    range = 0.35f..2.2f,
+                                                    onChange = { updateParams(params.copy(gamma = it)) },
+                                                )
+                                                ParamSlider("Noise Multiplier", params.noiseMultiplier, 0.0f..2.2f) {
+                                                    updateParams(params.copy(noiseMultiplier = it))
+                                                }
+
+                                                Text("Displacement (X / Y / Z)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                val dX = params.displace.getOrElse(0) { 0.36f }
+                                                val dY = params.displace.getOrElse(1) { 0.32f }
+                                                val dZ = params.displace.getOrElse(2) { 0.44f }
+                                                ParamSlider("Displace X", dX, 0.0f..0.65f) {
+                                                    updateParams(params.copy(displace = listOf(it, dY, dZ)))
+                                                }
+                                                ParamSlider("Displace Y", dY, 0.0f..0.65f) {
+                                                    updateParams(params.copy(displace = listOf(dX, it, dZ)))
+                                                }
+                                                ParamSlider("Displace Z", dZ, 0.0f..0.65f) {
+                                                    updateParams(params.copy(displace = listOf(dX, dY, it)))
+                                                }
+
+                                                Text("Flow (X / Y / Z / Evolution)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                val fX = params.flow.getOrElse(0) { 0.0f }
+                                                val fY = params.flow.getOrElse(1) { 0.18f }
+                                                val fZ = params.flow.getOrElse(2) { 0.0f }
+                                                val fW = params.flow.getOrElse(3) { 0.16f }
+                                                LabeledSlider("Flow X: ${((fX * 100).roundToInt()) / 100.0}", fX, -0.6f..0.6f) {
+                                                    updateParams(params.copy(flow = listOf(it, fY, fZ, fW)))
+                                                }
+                                                LabeledSlider("Flow Y: ${((fY * 100).roundToInt()) / 100.0}", fY, -0.6f..0.6f) {
+                                                    updateParams(params.copy(flow = listOf(fX, it, fZ, fW)))
+                                                }
+                                                LabeledSlider("Flow Z: ${((fZ * 100).roundToInt()) / 100.0}", fZ, -0.6f..0.6f) {
+                                                    updateParams(params.copy(flow = listOf(fX, fY, it, fW)))
+                                                }
+                                                ParamSlider("Flow Evolution", fW, 0.0f..0.65f) {
+                                                    updateParams(params.copy(flow = listOf(fX, fY, fZ, it)))
+                                                }
                                             }
                                         }
                                     }

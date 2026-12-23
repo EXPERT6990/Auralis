@@ -31,7 +31,8 @@ Auralis/
 │       │   ├── ncs.rs               # NcsPipeline (clear + atomic scatter + resolve/glow)
 │       │   └── fluid.rs             # Phase 5 Navier-Stokes placeholder
 │       ├── shaders/
-│       │   └── ncs.wgsl             # Single WGSL codebase (Perlin 3D FBM + hollow-out sphere + glow)
+│       │   ├── ncs.wgsl             # Full atomic WGSL codebase (Perlin 3D FBM + curved 3D dome hollow-out + tight glow)
+│       │   └── ncs_lite.wgsl        # Ultra-low-cost single-pass WGSL NCS sphere (zero compute/atomics, 512B uniform)
 │       ├── renderer.rs              # Desktop winit/wgpu renderer (`cfg(feature = "preview")`)
 │       ├── offscreen.rs             # Headless offscreen wgpu renderer -> RGBA bytes (Desktop JNA embed)
 │       ├── android_surface.rs       # Android ANativeWindow wgpu render thread (`cfg(target_os = "android")`)
@@ -104,7 +105,9 @@ Auralis/
 Shared between Rust (`NcsParams` in `visualizer-core/src/params.rs`) and Kotlin (`NcsParams` in `core/.../VisualizerParams.kt`).
 - Keys are **`snake_case`** (`particle_density`, `sphere_radius_ratio`, `glow_intensity`, `radial_displacement`, `max_fps`, etc.).
 - `max_fps` defaults to `60` (`0` = uncapped) with `#[serde(default = "default_max_fps")]`.
-- `visualizer_style` defaults to `2` (`0` = NCS Sphere, `1` = Fluid Edge, `2` = Sphere + Fluid Edge) with `#[serde(default = "default_visualizer_style")]`.
+- `visualizer_style` defaults to `2` (`0` = NCS Sphere, `1` = Fluid Edge, `2` = Sphere + Fluid Edge, `3` = NCS Lite single-pass low-end, `4` = NCS Lite + Fluid Edge) with `#[serde(default = "default_visualizer_style")]`.
+- `PresetId` variants: `fluid_edge` (default), `classic_blue`, `ultra_sphere`, `low_end_ncs` (`NCS Lite`).
+- `NcsUniforms.displace[3]` carries the CPU-computed GLava 8-band sorted fractal audio response (`compute_glava_fractal_audio`) with zero struct-size change.
 - `color_theme` defaults to `0` (`0` = Custom / Default, `1` = Google Theme dynamic rainbow) with `#[serde(default)]` and maps to `NcsUniforms.flags[2]`.
 - `color` and `glow_color` are **linear-space RGB** `[f32; 3]`.
 - Spatial values (`sphere_radius_ratio`, `glow_size_ratio`, `displace`) are ratios of `min(viewport.x, viewport.y) * 0.5`.
@@ -129,7 +132,7 @@ All 9 symbols exported from `libauralis_visualizer_core.so`:
 8. `Java_dev_auralis_android_NativeVisualizerBridge_nativeRendererStatus(handle) -> jstring`
 9. `Java_dev_auralis_android_NativeVisualizerBridge_nativeStopSurface(handle)`
 
-Lifecycle invariant: `AndroidSurfaceRenderer` tries Vulkan first and falls back to GLES automatically, reporting backend/error via `nativeRendererStatus`. Drops `wgpu::Surface`, `Device`, `Queue`, and `NcsPipeline` **before** calling `ANativeWindow_release`. When `is_playing == false` or no fresh audio arrives within 0.8 s, it feeds `AudioFrame::default()` (zeros) so Android never beats while paused.
+Lifecycle invariant: `AndroidSurfaceRenderer` tries Vulkan first and falls back to GLES automatically, uses shared `adapter_supports_full_atomic()` / `recommended_limits()` (`DownlevelFlags::COMPUTE_SHADERS | FRAGMENT_WRITABLE_STORAGE` + `max_storage_buffers_in_fragment_stage >= 2`, falling back to `downlevel_webgl2_defaults()` on low-end adapters), automatically falls back to `ncs_lite.wgsl` (reporting `" (Lite fallback)"` via `nativeRendererStatus`), reclaims full atomic `depth_buf` & pipelines when switching back to Lite/Edge, and drops `wgpu::Surface`, `Device`, `Queue`, and `NcsPipeline` **before** calling `ANativeWindow_release`. When `is_playing == false` or no fresh audio arrives within 0.8 s, it feeds `AudioFrame::default()` (zeros) so Android never beats while paused.
 
 ### 2b. Desktop C ABI Exports (`visualizer-core/src/ffi.rs` ↔ `DesktopNativeVisualizer.kt`)
 7 non-Android symbols exported from `libauralis_visualizer_core.so` (`.dll` / `.dylib`):

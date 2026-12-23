@@ -5,6 +5,7 @@ use crate::audio_capture::LoopbackCapture;
 use crate::params::NcsParams;
 use crate::pipeline::VisualizerPipeline;
 use crate::pipelines::NcsPipeline;
+use crate::pipelines::ncs::{adapter_supports_full_atomic, recommended_limits};
 
 const BYTES_PER_PIXEL: u32 = 4;
 const ROW_ALIGNMENT: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -44,10 +45,13 @@ impl OffscreenRenderer {
         }))
         .map_err(|e| format!("No GPU adapter found for offscreen renderer: {e}"))?;
 
+        let full_atomic_supported = adapter_supports_full_atomic(&adapter);
+        let required_limits = recommended_limits(&adapter);
+
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("auralis_offscreen_device"),
             required_features: wgpu::Features::empty(),
-            required_limits: wgpu::Limits::default(),
+            required_limits,
             default_queue: wgpu::QueueDescriptor::default(),
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
             memory_hints: wgpu::MemoryHints::Performance,
@@ -57,7 +61,14 @@ impl OffscreenRenderer {
 
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let params = NcsParams::fluid_edge();
-        let pipeline = NcsPipeline::new(&device, w, h, format, &params);
+        let pipeline = NcsPipeline::new_with_capability(
+            &device,
+            w,
+            h,
+            format,
+            &params,
+            full_atomic_supported,
+        );
         let (target_tex, target_view, staging_buf, padded_bytes_per_row) =
             create_targets(&device, w, h, format);
 
@@ -134,6 +145,7 @@ impl OffscreenRenderer {
         let smooth_audio = self.processor.process(&raw_audio);
         self.last_energy = smooth_audio.energy;
 
+        self.pipeline.prepare_for_params(&self.device, &self.params);
         self.pipeline
             .update(&self.queue, &self.params, smooth_audio, t, self.width, self.height);
 

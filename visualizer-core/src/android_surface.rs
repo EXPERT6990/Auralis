@@ -11,6 +11,7 @@ use crate::audio::{AudioFrame, AudioProcessor, FFT_SIZE, FftAnalyzer};
 use crate::params::NcsParams;
 use crate::pipeline::VisualizerPipeline;
 use crate::pipelines::NcsPipeline;
+use crate::pipelines::ncs::{adapter_supports_full_atomic, recommended_limits};
 
 struct SharedState {
     params: NcsParams,
@@ -191,10 +192,13 @@ fn try_init_backend(
     }))
     .map_err(|e| format!("{label} adapter failed: {e}"))?;
 
+    let full_atomic_supported = adapter_supports_full_atomic(&adapter);
+    let required_limits = recommended_limits(&adapter);
+
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("auralis_android_device"),
         required_features: wgpu::Features::empty(),
-        required_limits: wgpu::Limits::default(),
+        required_limits,
         default_queue: wgpu::QueueDescriptor::default(),
         experimental_features: wgpu::ExperimentalFeatures::disabled(),
         memory_hints: wgpu::MemoryHints::Performance,
@@ -242,7 +246,14 @@ fn try_init_backend(
     };
     surface.configure(&device, &config);
 
-    let pipeline = NcsPipeline::new(&device, width, height, format, &initial_params);
+    let pipeline = NcsPipeline::new_with_capability(
+        &device,
+        width,
+        height,
+        format,
+        &initial_params,
+        full_atomic_supported,
+    );
     Ok((instance, surface, device, queue, config, pipeline))
 }
 
@@ -257,8 +268,13 @@ fn render_loop(raw_window_ptr: *mut c_void, running: Arc<AtomicBool>, state: Arc
 
     match init_result {
         Ok((backend_status, (_instance, surface, device, queue, mut config, mut pipeline))) => {
+            let full_status = if pipeline.is_lite_fallback() {
+                format!("{backend_status} (Lite fallback)")
+            } else {
+                backend_status
+            };
             if let Ok(mut guard) = state.lock() {
-                guard.status = backend_status;
+                guard.status = full_status;
             }
             let mut processor = AudioProcessor::default();
             let mut fft = FftAnalyzer::new(44_100);
@@ -330,6 +346,7 @@ fn render_loop(raw_window_ptr: *mut c_void, running: Arc<AtomicBool>, state: Arc
                 let view = output
                     .texture
                     .create_view(&wgpu::TextureViewDescriptor::default());
+                pipeline.prepare_for_params(&device, &params);
                 pipeline.update(&queue, &params, smooth_audio, t, config.width, config.height);
 
                 let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
