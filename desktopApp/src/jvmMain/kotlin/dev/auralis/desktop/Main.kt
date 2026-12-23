@@ -27,6 +27,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import dev.auralis.core.model.BackgroundMode
 import dev.auralis.core.model.ColorThemeMode
+import dev.auralis.core.model.DynamicShaderStyle
 import dev.auralis.core.model.LyricsStyle
 import dev.auralis.core.model.NcsParams
 import dev.auralis.core.model.OverlayEdges
@@ -54,6 +55,7 @@ fun main() = application {
     val savedLyricsStyle = remember { LyricsStyle.fromName(savedSettings.lyricsStyleName) }
     val savedOverlayEdges = remember { savedSettings.overlayEdges() }
     val savedBackgroundMode = remember { BackgroundMode.fromName(savedSettings.backgroundModeName) }
+    val savedDynamicShaderStyle = remember { DynamicShaderStyle.fromName(savedSettings.dynamicShaderStyleName) }
     val savedColorTheme = remember { ColorThemeMode.fromName(savedSettings.colorThemeName) }
     val lyricsCacheStore = remember { DesktopLyricsCacheStore() }
     val desktopOverlay = remember { DesktopFluidEdgeOverlay() }
@@ -190,6 +192,7 @@ fun main() = application {
             initialAmbientTintEnabled = savedSettings.ambientTintEnabled,
             initialAmbientSyncVisualizer = savedSettings.ambientSyncVisualizer,
             initialBackgroundMode = savedBackgroundMode,
+            initialDynamicShaderStyle = savedDynamicShaderStyle,
             initialBackgroundImagePath = savedSettings.backgroundImagePath,
             initialBackgroundColor = savedSettings.backgroundColor,
             initialColorTheme = savedColorTheme,
@@ -240,6 +243,10 @@ fun main() = application {
                 }
             } else {
                 null
+            },
+            onStopOverlay = {
+                desktopOverlay.stop()
+                overlayEnabled = false
             },
             onOverlayEdgesChanged = { nextEdges ->
                 overlayEdges = nextEdges

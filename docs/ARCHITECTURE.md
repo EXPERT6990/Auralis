@@ -6,6 +6,8 @@ Last verified against the live codebase. Keep this file synchronized whenever fi
 
 ```text
 Auralis/
+├── LICENSE                          # GNU GPL v3.0 (required for adapted WayVes / GLava shader code)
+├── THIRD_PARTY_NOTICES.md           # WayVes (GPL-3.0-only), GLava (GPL-3.0), webgl-noise (MIT) notices
 ├── AGENTS.md                        # Canonical rules for all coding agents
 ├── CLAUDE.md                        # Pointer -> AGENTS.md
 ├── GEMINI.md                        # Pointer -> AGENTS.md
@@ -31,8 +33,8 @@ Auralis/
 │       │   ├── ncs.rs               # NcsPipeline (clear + atomic scatter + resolve/glow)
 │       │   └── fluid.rs             # Phase 5 Navier-Stokes placeholder
 │       ├── shaders/
-│       │   ├── ncs.wgsl             # Full atomic WGSL codebase (Perlin 3D FBM + curved 3D dome hollow-out + tight glow)
-│       │   └── ncs_lite.wgsl        # Ultra-low-cost single-pass WGSL NCS sphere (zero compute/atomics, 512B uniform)
+│       │   ├── ncs.wgsl             # Exact 3-pass atomic WGSL (4D periodic Perlin pnoise, real color tracking, multi-pass GLava/WayVes glow)
+│       │   └── ncs_lite.wgsl        # Ultra-low-cost single-pass WGSL NCS sphere (zero compute/atomics, 624B uniform)
 │       ├── renderer.rs              # Desktop winit/wgpu renderer (`cfg(feature = "preview")`)
 │       ├── offscreen.rs             # Headless offscreen wgpu renderer -> RGBA bytes (Desktop JNA embed)
 │       ├── android_surface.rs       # Android ANativeWindow wgpu render thread (`cfg(target_os = "android")`)
@@ -106,9 +108,11 @@ Shared between Rust (`NcsParams` in `visualizer-core/src/params.rs`) and Kotlin 
 - Keys are **`snake_case`** (`particle_density`, `sphere_radius_ratio`, `glow_intensity`, `radial_displacement`, `max_fps`, etc.).
 - `max_fps` defaults to `60` (`0` = uncapped) with `#[serde(default = "default_max_fps")]`.
 - `visualizer_style` defaults to `2` (`0` = NCS Sphere, `1` = Fluid Edge, `2` = Sphere + Fluid Edge, `3` = NCS Lite single-pass low-end, `4` = NCS Lite + Fluid Edge) with `#[serde(default = "default_visualizer_style")]`.
-- `PresetId` variants: `fluid_edge` (default), `classic_blue`, `ultra_sphere`, `low_end_ncs` (`NCS Lite`).
-- `NcsUniforms.displace[3]` carries the CPU-computed GLava 8-band sorted fractal audio response (`compute_glava_fractal_audio`) with zero struct-size change.
+- `PresetId` variants (10 total): `fluid_edge` (default), `classic_blue` (`Classic Blue (GLava)`), `wayves_default` (`WayVes Default`), `wayves_mic` (`WayVes Pink Mic`), `wayves_shell` (`WayVes Shell`), `glava_purple` (`GLava Purple`), `glava_crimson` (`GLava Crimson`), `android_style` (`Android Neon`), `ultra_sphere` (`Ultra Sphere`), `low_end_ncs` (`NCS Lite`).
+- Full GLava + WayVes uniform parity (`#[serde(default)]` backward-compatible): `grid_type` (`0`=Rect Sheet, `1`=Spherical Grid, `2`=Polar Rings), `grid_z_layers`, `grid_z_size`, `form_scale`, `rotation_angles`, `rotation_center`, `sphere_strength`, `sphere_center`, `sphere_scale`, `outer_clamp_enabled`, `opacity_multiplier`, `color_blend_subtract`, `color_tracking` (real atomic RGBA buffer lazily allocated), `glow_size_y_ratio`, `glow_offset_angle`, `glow_max_angle`, `glow_color_influence`, `glow_on_top`, `glow_passes` (`1..3`), `glow_blend_mode` (`0`=Additive, `1`=Overlay across GLava, WayVes, and Lite shaders), `glow_mode` (`0`=GLava `dist + dist/pow(len, p)`, `1`=WayVes `glowLightVal`), `audio_exponent`, `audio_sample_points[9]`, `audio_sample_diffs[9]` (Point 0/Δ0 drives bass radius pulse; Points 1–8/Δ1–8 feed the 8-band sorted fractal response), `noise_type` (`0`=normal, `1`=abs ridged), `constant_noise_multiplier`, `affect_opacity`, `affect_size`, `noise_loop`, `noise_loop_frames`, `fractal_dimensions[4]`, plus WayVes host Audio DSP settings (`audio_gravity`, `audio_average_frames`, `audio_smooth_factor`, `audio_adjacent_samples`, `audio_sample_mode`, `audio_round_formula`, `audio_hybrid_weight`, `audio_fft_scale`, `audio_fft_cutoff`).
+- `NcsUniforms` is 368 bytes (16-byte aligned; `NcsLiteUniforms` is 624 bytes). `NcsUniforms.bass` carries `audio_radius` from `audio_sample_points[0]`/`diffs[0]` and `NcsUniforms.displace[3]` carries the CPU-computed 8-band sorted fractal audio response (`compute_wayves_audio_ex`).
 - `color_theme` defaults to `0` (`0` = Custom / Default, `1` = Google Theme dynamic rainbow) with `#[serde(default)]` and maps to `NcsUniforms.flags[2]`.
+- `edge_dynamic` defaults to `true` (`flags.w & 16u` in both `ncs.wgsl` and `ncs_lite.wgsl`), smoothly rotating an asymmetric 12-band FFT wave around the Fluid Edge perimeter (`false` = uniform pulse).
 - `color` and `glow_color` are **linear-space RGB** `[f32; 3]`.
 - Spatial values (`sphere_radius_ratio`, `glow_size_ratio`, `displace`) are ratios of `min(viewport.x, viewport.y) * 0.5`.
 - On Desktop, Compose writes `preset.json` and `auralis-preview --preset <path>` hot-reloads on mtime change (~250 ms).
@@ -116,7 +120,7 @@ Shared between Rust (`NcsParams` in `visualizer-core/src/params.rs`) and Kotlin 
 ### 1b. App Settings JSON (`settings.json` / `auralis_settings.json`)
 Extends `NcsParams` with backward-compatible defaults across Android and Desktop:
 - `ambient_tint_enabled` (default `true`) and `ambient_sync_visualizer` (default `false`).
-- `background_mode` (`"SHADER"`, `"IMAGE"`, `"SOLID_COLOR"`, default `"SHADER"`), `background_image_path` (default `""`), and `background_color` (sRGB `[r, g, b]`, default `[0.02, 0.03, 0.06]`).
+- `background_mode` (`"SHADER"`, `"IMAGE"`, `"SOLID_COLOR"`, `"DYNAMIC_SHADER"`, default `"SHADER"`), `dynamic_shader_style` (`"COLORED_BLEND"`, `"SYNC_SONG_ART"`, default `"COLORED_BLEND"`), `background_image_path` (default `""`), and `background_color` (sRGB `[r, g, b]`, default `[0.02, 0.03, 0.06]`).
 - `color_theme` (`"CUSTOM"`, `"GOOGLE"`, default `"CUSTOM"`).
 - Desktop Wayland overlay stdin IPC: `state <r> <g> <b> <glow> <energy> <playing> <top> <bottom> <left> <right> [theme]` (optional 11th `theme`: `0` = custom, `1` = Google rainbow; non-finite floats rejected).
 
@@ -132,7 +136,7 @@ All 9 symbols exported from `libauralis_visualizer_core.so`:
 8. `Java_dev_auralis_android_NativeVisualizerBridge_nativeRendererStatus(handle) -> jstring`
 9. `Java_dev_auralis_android_NativeVisualizerBridge_nativeStopSurface(handle)`
 
-Lifecycle invariant: `AndroidSurfaceRenderer` tries Vulkan first and falls back to GLES automatically, uses shared `adapter_supports_full_atomic()` / `recommended_limits()` (`DownlevelFlags::COMPUTE_SHADERS | FRAGMENT_WRITABLE_STORAGE` + `max_storage_buffers_in_fragment_stage >= 2`, falling back to `downlevel_webgl2_defaults()` on low-end adapters), automatically falls back to `ncs_lite.wgsl` (reporting `" (Lite fallback)"` via `nativeRendererStatus`), reclaims full atomic `depth_buf` & pipelines when switching back to Lite/Edge, and drops `wgpu::Surface`, `Device`, `Queue`, and `NcsPipeline` **before** calling `ANativeWindow_release`. When `is_playing == false` or no fresh audio arrives within 0.8 s, it feeds `AudioFrame::default()` (zeros) so Android never beats while paused.
+Lifecycle invariant: `AndroidSurfaceRenderer` tries Vulkan first and falls back to GLES automatically, uses shared `adapter_supports_full_atomic()` / `recommended_limits()` (`DownlevelFlags::COMPUTE_SHADERS | FRAGMENT_WRITABLE_STORAGE` + `max_storage_buffers_per_shader_stage >= 3` + `max_storage_buffers_in_fragment_stage >= 3`, falling back to `downlevel_webgl2_defaults()` on low-end adapters), automatically falls back to `ncs_lite.wgsl` (reporting `" (Lite fallback)"` via `nativeRendererStatus`), reclaims full atomic `depth_buf`/`color_buf` & intermediate glow textures when switching back to Lite/Edge, and drops `wgpu::Surface`, `Device`, `Queue`, and `NcsPipeline` **before** calling `ANativeWindow_release`. When `is_playing == false` or no fresh audio arrives within 0.8 s, it feeds `AudioFrame::default()` (zeros) so Android never beats while paused.
 
 ### 2b. Desktop C ABI Exports (`visualizer-core/src/ffi.rs` ↔ `DesktopNativeVisualizer.kt`)
 7 non-Android symbols exported from `libauralis_visualizer_core.so` (`.dll` / `.dylib`):

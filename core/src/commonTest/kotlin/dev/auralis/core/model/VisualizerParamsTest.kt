@@ -18,6 +18,14 @@ class VisualizerParamsTest {
         assertTrue(encoded.contains("\"visualizer_style\""), "missing visualizer_style")
         assertTrue(encoded.contains("\"max_fps\""), "missing max_fps")
         assertTrue(encoded.contains("\"color_theme\""), "missing color_theme")
+        assertTrue(encoded.contains("\"form_scale\""), "missing form_scale")
+        assertTrue(encoded.contains("\"grid_z_layers\""), "missing grid_z_layers")
+        assertTrue(encoded.contains("\"glow_passes\""), "missing glow_passes")
+        assertTrue(encoded.contains("\"glow_max_angle\""), "missing glow_max_angle")
+        assertTrue(encoded.contains("\"audio_average_frames\""), "missing audio_average_frames")
+        assertTrue(encoded.contains("\"audio_sample_points\""), "missing audio_sample_points")
+        assertTrue(encoded.contains("\"sphere_strength\""), "missing sphere_strength")
+        assertTrue(encoded.contains("\"constant_noise_multiplier\""), "missing constant_noise_multiplier")
     }
 
     @Test
@@ -44,7 +52,7 @@ class VisualizerParamsTest {
             maxVal = 1.0f,
         ).sanitized()
 
-        assertEquals(1, broken.gridType)
+        assertEquals(2, broken.gridType)
         assertEquals(NcsParams.fluidEdge().particleDensity, broken.particleDensity)
         assertEquals(0.99f, broken.opacity)
         assertEquals(3, broken.color.size)
@@ -53,16 +61,19 @@ class VisualizerParamsTest {
         assertEquals(NcsParams.fluidEdge().color[2], broken.color[2])
         assertEquals(3, broken.glowColor.size)
         assertEquals(3, broken.displace.size)
-        assertEquals(0.0f, broken.displace[0])
+        assertEquals(-1.0f, broken.displace[0])
         assertEquals(4, broken.flow.size)
-        assertEquals(2.0f, broken.flow[0])
-        assertEquals(-2.0f, broken.flow[1])
+        assertEquals(3.0f, broken.flow[0])
+        assertEquals(-3.0f, broken.flow[1])
         assertEquals(1, broken.complexity)
         assertEquals(1, broken.glowBlendMode)
         assertEquals(0, broken.visualizerStyle)
         assertEquals(1, broken.colorTheme)
         assertEquals(0, broken.maxFps)
         assertTrue(broken.maxVal >= broken.minVal)
+        assertEquals(3, PresetId.WAYVES_MIC.toParams().gridZLayers)
+        assertEquals(1, PresetId.WAYVES_MIC.toParams().gridType)
+        assertEquals(30.0f, PresetId.WAYVES_SHELL.toParams().rotationAngles[1])
 
         val highStyle = NcsParams.lowEndNcs().copy(visualizerStyle = 99).sanitized()
         assertEquals(4, highStyle.visualizerStyle)

@@ -294,7 +294,7 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
                 g2.dispose()
             }
             val pixels = scaled.getRGB(0, 0, tw, th, null, 0, tw)
-            return AlbumArtColorExtractor.extract(pixels)
+            return AlbumArtColorExtractor.extract(pixels, tw, th)
         }
 
         // Zero-dep Skia fallback handles WebP and other formats unsupported by Linux ImageIO.
@@ -362,7 +362,7 @@ class LinuxMprisMediaBridge : MediaSessionBridge {
                 }
                 y += stepY
             }
-            AlbumArtColorExtractor.extract(pixels)
+            AlbumArtColorExtractor.extract(pixels, outW, outH)
         } catch (_: Throwable) {
             null
         } finally {

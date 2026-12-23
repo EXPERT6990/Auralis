@@ -28,9 +28,7 @@ object DesktopPresetStore {
     fun settingsFile(): File = File(configDir(), "settings.json")
 
     fun save(params: NcsParams) {
-        val file = presetFile()
-        file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(params))
+        writeAtomically(presetFile(), json.encodeToString(params))
     }
 
     fun load(): NcsParams? = runCatching {
@@ -40,10 +38,18 @@ object DesktopPresetStore {
     }.getOrNull()
 
     fun saveSettings(settings: AppSettings) {
-        val file = settingsFile()
-        file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(settings))
+        writeAtomically(settingsFile(), json.encodeToString(settings))
         save(settings.params)
+    }
+
+    private fun writeAtomically(target: File, content: String) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content)
+        if (!tmp.renameTo(target)) {
+            target.writeText(content)
+            val _d = tmp.delete()
+        }
     }
 
     fun loadSettings(): AppSettings = runCatching {

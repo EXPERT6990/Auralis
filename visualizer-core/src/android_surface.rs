@@ -328,6 +328,7 @@ fn render_loop(raw_window_ptr: *mut c_void, running: Arc<AtomicBool>, state: Arc
                     }
                 }
 
+                processor.configure(params.audio_dsp_config());
                 let smooth_audio = processor.process(&raw_audio);
                 let output = match surface.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(tex)

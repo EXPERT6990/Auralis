@@ -51,6 +51,23 @@ class AlbumArtColorExtractorTest {
     }
 
     @Test
+    fun extractsDistinctSpatialEdgeColors() {
+        val w = 16
+        val h = 16
+        val pixels = IntArray(w * h) { idx ->
+            val y = idx / w
+            if (y < h / 2) 0xFFEF4444.toInt() else 0xFF10B981.toInt()
+        }
+        val colors = assertNotNull(AlbumArtColorExtractor.extract(pixels, w, h))
+        val tr = (colors.topSrgb ushr 16) and 0xFF
+        val tg = (colors.topSrgb ushr 8) and 0xFF
+        val br = (colors.bottomSrgb ushr 16) and 0xFF
+        val bg = (colors.bottomSrgb ushr 8) and 0xFF
+        assertTrue(tr > tg, "Expected red-dominant top edge, got ($tr, $tg)")
+        assertTrue(bg > br, "Expected green-dominant bottom edge, got ($br, $bg)")
+    }
+
+    @Test
     fun detectsGifMagicHeaders() {
         assertTrue(AlbumArtColorExtractor.isGifHeader("GIF89a1234".encodeToByteArray()))
         assertTrue(AlbumArtColorExtractor.isGifHeader("GIF87a".encodeToByteArray()))

@@ -17,6 +17,10 @@ data class AmbientColors(
     val secondarySrgb: Int,
     val primaryLinear: List<Float>,
     val glowLinear: List<Float>,
+    val topSrgb: Int = primarySrgb,
+    val bottomSrgb: Int = secondarySrgb,
+    val leftSrgb: Int = primarySrgb,
+    val rightSrgb: Int = secondarySrgb,
 )
 
 /**
@@ -45,7 +49,13 @@ object AlbumArtColorExtractor {
      * Extracts a vivid primary + complementary secondary palette from ARGB pixels.
      * Returns `null` if the input is empty or completely transparent.
      */
-    fun extract(pixels: IntArray): AmbientColors? {
+    fun extract(pixels: IntArray): AmbientColors? = extract(pixels, width = 0, height = 0)
+
+    /**
+     * Extracts primary/secondary colors plus 4 spatial edge colors ([topSrgb], [bottomSrgb],
+     * [leftSrgb], [rightSrgb]) when [width] and [height] are provided.
+     */
+    fun extract(pixels: IntArray, width: Int, height: Int): AmbientColors? {
         if (pixels.isEmpty()) return null
 
         val step = max(1, pixels.size / MAX_SAMPLES)
@@ -164,12 +174,81 @@ object AlbumArtColorExtractor {
 
         val pLin = packedToLinearList(primarySrgb, scale = 1f)
         val gLin = packedToLinearList(secondarySrgb, scale = 0.78f)
+        val hasDims = width > 0 && height > 0 && pixels.size >= width * height
+        val topSrgb = if (hasDims) extractRegionColor(pixels, width, height, 0, 0, width, (height * 0.42f).toInt().coerceAtLeast(1), primarySrgb) else primarySrgb
+        val bottomSrgb = if (hasDims) extractRegionColor(pixels, width, height, 0, (height * 0.58f).toInt().coerceAtMost(height - 1), width, height, secondarySrgb) else secondarySrgb
+        val leftSrgb = if (hasDims) extractRegionColor(pixels, width, height, 0, 0, (width * 0.42f).toInt().coerceAtLeast(1), height, primarySrgb) else primarySrgb
+        val rightSrgb = if (hasDims) extractRegionColor(pixels, width, height, (width * 0.58f).toInt().coerceAtMost(width - 1), 0, width, height, secondarySrgb) else secondarySrgb
         return AmbientColors(
             primarySrgb = primarySrgb,
             secondarySrgb = secondarySrgb,
             primaryLinear = pLin,
             glowLinear = gLin,
+            topSrgb = topSrgb,
+            bottomSrgb = bottomSrgb,
+            leftSrgb = leftSrgb,
+            rightSrgb = rightSrgb,
         )
+    }
+
+    private fun extractRegionColor(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+        fallback: Int,
+    ): Int {
+        var rSum = 0f
+        var gSum = 0f
+        var bSum = 0f
+        var wSum = 0f
+        var fbR = 0f
+        var fbG = 0f
+        var fbB = 0f
+        var fbW = 0f
+        val hsv = FloatArray(3)
+
+        val sx0 = x0.coerceIn(0, width)
+        val sx1 = x1.coerceIn(sx0, width)
+        val sy0 = y0.coerceIn(0, height)
+        val sy1 = y1.coerceIn(sy0, height)
+        for (y in sy0 until sy1) {
+            val row = y * width
+            for (x in sx0 until sx1) {
+                val argb = pixels[row + x]
+                val a = (argb ushr 24) and 0xFF
+                if (a < 128) continue
+                val r = ((argb ushr 16) and 0xFF) / 255f
+                val g = ((argb ushr 8) and 0xFF) / 255f
+                val b = (argb and 0xFF) / 255f
+                rgbToHsv(r, g, b, hsv)
+                val s = hsv[1]
+                val v = hsv[2]
+                val fbw = 0.2f + (1f - abs(v - 0.5f)).coerceAtLeast(0f)
+                fbR += r * fbw
+                fbG += g * fbw
+                fbB += b * fbw
+                fbW += fbw
+                if (v < 0.12f || s < 0.14f) continue
+                val weight = s * s * 1.4f + 0.12f
+                rSum += r * weight
+                gSum += g * weight
+                bSum += b * weight
+                wSum += weight
+            }
+        }
+        return when {
+            wSum > 0.2f -> polishColor(rSum / wSum, gSum / wSum, bSum / wSum, minSat = 0.40f, minVal = 0.55f)
+            fbW > 0.1f -> packArgb(
+                (fbR / fbW).coerceIn(0.18f, 0.90f),
+                (fbG / fbW).coerceIn(0.18f, 0.90f),
+                (fbB / fbW).coerceIn(0.20f, 0.92f),
+            )
+            else -> fallback
+        }
     }
 
     /** Detects GIF magic bytes (`GIF87a` or `GIF89a`). */

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +51,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -61,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -77,6 +80,7 @@ import dev.auralis.core.lyrics.LyricsResult
 import dev.auralis.core.model.AppSettings
 import dev.auralis.core.model.BackgroundMode
 import dev.auralis.core.model.ColorThemeMode
+import dev.auralis.core.model.DynamicShaderStyle
 import dev.auralis.core.model.LyricLine
 import dev.auralis.core.model.LyricsStyle
 import dev.auralis.core.model.NamedPreset
@@ -90,7 +94,9 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val AuralisColors = darkColorScheme(
     primary = Color(0xFF0D94FA),
@@ -177,13 +183,15 @@ private enum class SettingsTab(val label: String) {
     VISUALIZER("Visualizer"),
     LYRICS("Lyrics"),
     AUDIO("Audio"),
+    ABOUT("About"),
 }
 
 private enum class VisualizerSection(val label: String) {
     PRESETS("Style"),
     COLOR_GLOW("Color & Glow"),
-    SPHERE_GRID("Sphere & Grid"),
-    MOTION_AUDIO("Motion & Audio"),
+    SPHERE_GRID("Form & Sphere"),
+    MOTION_AUDIO("Fractal & Flow"),
+    AUDIO_DSP("Audio DSP"),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -201,9 +209,11 @@ fun AuralisApp(
     initialAmbientTintEnabled: Boolean = true,
     initialAmbientSyncVisualizer: Boolean = false,
     initialBackgroundMode: BackgroundMode = BackgroundMode.SHADER,
+    initialDynamicShaderStyle: DynamicShaderStyle = DynamicShaderStyle.COLORED_BLEND,
     initialBackgroundImagePath: String = "",
     initialBackgroundColor: List<Float> = listOf(0.02f, 0.03f, 0.06f),
     initialColorTheme: ColorThemeMode = ColorThemeMode.CUSTOM,
+    appVersion: String = "0.2.0-beta",
     pickedBackgroundImagePath: String? = null,
     pickedBackgroundImageNonce: Int = 0,
     mediaBridge: MediaSessionBridge? = null,
@@ -219,6 +229,7 @@ fun AuralisApp(
     overlayEnabled: Boolean = false,
     overlayStatus: String? = null,
     onToggleOverlay: (() -> Unit)? = null,
+    onStopOverlay: (() -> Unit)? = null,
     onOverlayEdgesChanged: (OverlayEdges) -> Unit = {},
     onPlayingChanged: (Boolean) -> Unit = {},
     onDisplayModeChanged: (DisplayMode) -> Unit = {},
@@ -264,16 +275,21 @@ fun AuralisApp(
     var ambientTintEnabled by remember { mutableStateOf(initialAmbientTintEnabled) }
     var ambientSyncVisualizer by remember { mutableStateOf(initialAmbientSyncVisualizer) }
     var backgroundMode by remember { mutableStateOf(initialBackgroundMode) }
+    var dynamicShaderStyle by remember { mutableStateOf(initialDynamicShaderStyle) }
     var backgroundImagePath by remember { mutableStateOf(initialBackgroundImagePath) }
     var backgroundColor by remember {
         mutableStateOf(cleanRgbList(initialBackgroundColor, listOf(0.02f, 0.03f, 0.06f)))
     }
     var colorTheme by remember { mutableStateOf(initialColorTheme) }
     var googlePhase by remember { mutableFloatStateOf(0f) }
+    var dynamicPhase by remember { mutableFloatStateOf(0f) }
     var newPresetName by remember { mutableStateOf("") }
     var presetJsonText by remember { mutableStateOf("") }
     var presetJsonExpanded by remember { mutableStateOf(false) }
     var presetJsonStatus by remember { mutableStateOf<String?>(null) }
+    var resetConfirmPending by remember { mutableStateOf(false) }
+    var resetStatusMessage by remember { mutableStateOf<String?>(null) }
+    var resetGeneration by remember { mutableIntStateOf(0) }
     var cacheEntryCount by remember(lyricsRepo) { mutableIntStateOf(lyricsRepo.cachedCount()) }
 
     fun persistSettings(
@@ -289,6 +305,7 @@ fun AuralisApp(
         nextAmbientTint: Boolean = ambientTintEnabled,
         nextAmbientSync: Boolean = ambientSyncVisualizer,
         nextBackgroundMode: BackgroundMode = backgroundMode,
+        nextDynamicShaderStyle: DynamicShaderStyle = dynamicShaderStyle,
         nextBackgroundImagePath: String = backgroundImagePath,
         nextBackgroundColor: List<Float> = backgroundColor,
         nextColorTheme: ColorThemeMode = colorTheme,
@@ -310,6 +327,7 @@ fun AuralisApp(
                 ambientTintEnabled = nextAmbientTint,
                 ambientSyncVisualizer = nextAmbientSync,
                 backgroundModeName = nextBackgroundMode.name,
+                dynamicShaderStyleName = nextDynamicShaderStyle.name,
                 backgroundImagePath = nextBackgroundImagePath,
                 backgroundColor = nextBackgroundColor,
                 colorThemeName = nextColorTheme.name,
@@ -326,6 +344,15 @@ fun AuralisApp(
                 nextBackgroundMode = BackgroundMode.IMAGE,
                 nextBackgroundImagePath = pickedBackgroundImagePath,
             )
+        }
+    }
+
+    val isDynamicBg = backgroundMode == BackgroundMode.DYNAMIC_SHADER
+    LaunchedEffect(isDynamicBg) {
+        if (!isDynamicBg) return@LaunchedEffect
+        while (true) {
+            dynamicPhase = (dynamicPhase + 0.012f) % 6.2831855f
+            delay(50L)
         }
     }
 
@@ -357,14 +384,74 @@ fun AuralisApp(
         nextColorTheme: ColorThemeMode = colorTheme,
         nextAmbientSync: Boolean = ambientSyncVisualizer,
     ) {
+        resetConfirmPending = false
+        resetStatusMessage = null
         params = next.copy(colorTheme = nextColorTheme.themeId)
         colorTheme = nextColorTheme
         ambientSyncVisualizer = nextAmbientSync
+        onParamsChanged(params)
         persistSettings(
             nextParams = params,
             nextPreset = nextPreset,
             nextColorTheme = nextColorTheme,
             nextAmbientSync = nextAmbientSync,
+        )
+    }
+
+    fun resetAllSettings() {
+        val defaults = AppSettings()
+        val defaultParams = defaults.params
+        val defaultMode = DisplayMode.LYRICS_AND_VISUALIZER
+        val defaultPreset = PresetId.FLUID_EDGE
+        val defaultBgMode = BackgroundMode.SHADER
+        val defaultDynStyle = DynamicShaderStyle.COLORED_BLEND
+        val defaultTheme = ColorThemeMode.CUSTOM
+        val defaultEdges = OverlayEdges()
+        selectedPreset = defaultPreset
+        params = defaultParams
+        displayMode = defaultMode
+        activeVizSection = VisualizerSection.PRESETS
+        inactiveBlurDp = defaults.inactiveBlurDp
+        lyricFontScale = defaults.lyricFontScale
+        scrimOpacity = defaults.scrimOpacity
+        lyricsStyle = LyricsStyle.LIQUID_CRYSTAL
+        overlayEdges = defaultEdges
+        ambientTintEnabled = defaults.ambientTintEnabled
+        ambientSyncVisualizer = defaults.ambientSyncVisualizer
+        backgroundMode = defaultBgMode
+        dynamicShaderStyle = defaultDynStyle
+        backgroundImagePath = defaults.backgroundImagePath
+        backgroundColor = defaults.backgroundColor
+        colorTheme = defaultTheme
+        syncOffsetMs = 0L
+        newPresetName = ""
+        presetJsonText = ""
+        presetJsonExpanded = false
+        presetJsonStatus = null
+        resetConfirmPending = false
+        resetStatusMessage = "✓ All settings reset to defaults."
+        resetGeneration += 1
+        onStopOverlay?.invoke()
+        onDisplayModeChanged(defaultMode)
+        onBackgroundModeChanged(defaultBgMode)
+        onOverlayEdgesChanged(defaultEdges)
+        onParamsChanged(defaultParams)
+        persistSettings(
+            nextParams = defaultParams,
+            nextMode = defaultMode,
+            nextBlur = defaults.inactiveBlurDp,
+            nextPreset = defaultPreset,
+            nextFontScale = defaults.lyricFontScale,
+            nextScrim = defaults.scrimOpacity,
+            nextStyle = LyricsStyle.LIQUID_CRYSTAL,
+            nextOverlayEdges = defaultEdges,
+            nextAmbientTint = defaults.ambientTintEnabled,
+            nextAmbientSync = defaults.ambientSyncVisualizer,
+            nextBackgroundMode = defaultBgMode,
+            nextDynamicShaderStyle = defaultDynStyle,
+            nextBackgroundImagePath = defaults.backgroundImagePath,
+            nextBackgroundColor = defaults.backgroundColor,
+            nextColorTheme = defaultTheme,
         )
     }
 
@@ -484,6 +571,38 @@ fun AuralisApp(
         targetValue = targetSecondaryWashColor,
         animationSpec = tween(durationMillis = if (isGoogleTheme) 120 else 650),
     )
+    val artTopColor by animateColorAsState(
+        targetValue = when {
+            isGoogleTheme -> googleColorAt(googlePhase)
+            ambientColors != null -> Color(ambientColors.topSrgb)
+            else -> accentColor
+        },
+        animationSpec = tween(durationMillis = if (isGoogleTheme) 120 else 850),
+    )
+    val artBottomColor by animateColorAsState(
+        targetValue = when {
+            isGoogleTheme -> googleColorAt(googlePhase + 0.50f)
+            ambientColors != null -> Color(ambientColors.bottomSrgb)
+            else -> secondaryWashColor
+        },
+        animationSpec = tween(durationMillis = if (isGoogleTheme) 120 else 850),
+    )
+    val artLeftColor by animateColorAsState(
+        targetValue = when {
+            isGoogleTheme -> googleColorAt(googlePhase + 0.25f)
+            ambientColors != null -> Color(ambientColors.leftSrgb)
+            else -> secondaryWashColor
+        },
+        animationSpec = tween(durationMillis = if (isGoogleTheme) 120 else 850),
+    )
+    val artRightColor by animateColorAsState(
+        targetValue = when {
+            isGoogleTheme -> googleColorAt(googlePhase + 0.75f)
+            ambientColors != null -> Color(ambientColors.rightSrgb)
+            else -> accentColor
+        },
+        animationSpec = tween(durationMillis = if (isGoogleTheme) 120 else 850),
+    )
     val ambientWashActive = isGoogleTheme || (ambientTintEnabled && ambientColors != null)
 
     fun seekToPosition(targetMs: Long) {
@@ -580,16 +699,75 @@ fun AuralisApp(
                 BackgroundMode.SOLID_COLOR -> {
                     Box(modifier = Modifier.fillMaxSize().background(solidBgColor))
                 }
+
+                BackgroundMode.DYNAMIC_SHADER -> {
+                    val useSongArt = dynamicShaderStyle == DynamicShaderStyle.SYNC_SONG_ART && (ambientColors != null || isGoogleTheme)
+                    val blendBase = if (isGoogleTheme) {
+                        Color(0xFF05070E)
+                    } else {
+                        lerp(solidBgColor, Color(0xFF040711), 0.55f)
+                    }
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(color = blendBase)
+                        val w = size.width
+                        val h = size.height
+                        val rad = maxOf(w, h) * 0.72f
+                        val driftX = cos(dynamicPhase) * w * 0.08f
+                        val driftY = sin(dynamicPhase * 0.85f) * h * 0.08f
+
+                        val topC = if (useSongArt) artTopColor else if (isGoogleTheme) googleColorAt(googlePhase) else accentColor
+                        val botC = if (useSongArt) artBottomColor else if (isGoogleTheme) googleColorAt(googlePhase + 0.5f) else secondaryWashColor
+                        val leftC = if (useSongArt) artLeftColor else if (isGoogleTheme) googleColorAt(googlePhase + 0.25f) else lerp(accentColor, Color(0xFF38BDF8), 0.45f)
+                        val rightC = if (useSongArt) artRightColor else if (isGoogleTheme) googleColorAt(googlePhase + 0.75f) else lerp(secondaryWashColor, solidBgColor, 0.35f)
+
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(topC.copy(alpha = 0.62f), Color.Transparent),
+                                center = Offset(w * 0.5f + driftX, h * 0.08f),
+                                radius = rad,
+                            ),
+                            radius = rad,
+                            center = Offset(w * 0.5f + driftX, h * 0.08f),
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(botC.copy(alpha = 0.58f), Color.Transparent),
+                                center = Offset(w * 0.5f - driftX, h * 0.94f),
+                                radius = rad,
+                            ),
+                            radius = rad,
+                            center = Offset(w * 0.5f - driftX, h * 0.94f),
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(leftC.copy(alpha = 0.46f), Color.Transparent),
+                                center = Offset(w * 0.06f, h * 0.52f + driftY),
+                                radius = rad * 0.92f,
+                            ),
+                            radius = rad * 0.92f,
+                            center = Offset(w * 0.06f, h * 0.52f + driftY),
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(rightC.copy(alpha = 0.46f), Color.Transparent),
+                                center = Offset(w * 0.94f, h * 0.48f - driftY),
+                                radius = rad * 0.92f,
+                            ),
+                            radius = rad * 0.92f,
+                            center = Offset(w * 0.94f, h * 0.48f - driftY),
+                        )
+                    }
+                }
             }
 
             // Ambient tint wash (album-art tint or Google rainbow wash) over background.
-            if (isGoogleTheme && !(backgroundMode == BackgroundMode.SHADER && showVisualizer && visualizerSlot != null)) {
+            if (isGoogleTheme && backgroundMode != BackgroundMode.DYNAMIC_SHADER && !(backgroundMode == BackgroundMode.SHADER && showVisualizer && visualizerSlot != null)) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(googleRainbowBrush(googlePhase, alpha = if (backgroundMode == BackgroundMode.IMAGE) 0.16f else 0.20f)),
                 )
-            } else if (ambientTintEnabled && ambientColors != null && backgroundMode != BackgroundMode.SHADER) {
+            } else if (ambientTintEnabled && ambientColors != null && backgroundMode != BackgroundMode.SHADER && backgroundMode != BackgroundMode.DYNAMIC_SHADER) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -789,23 +967,68 @@ fun AuralisApp(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                                     Text(
-                                        text = listOfNotNull(platformDisplayName(), nativeStatus).joinToString(" • "),
+                                        text = resetStatusMessage ?: listOfNotNull(platformDisplayName(), nativeStatus).joinToString(" • "),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF94A3B8),
+                                        color = if (resetStatusMessage != null) Color(0xFF34D399) else Color(0xFF94A3B8),
                                     )
                                 }
-                                OutlinedButton(onClick = { settingsOpen = false }) {
-                                    Text("Close")
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(
+                                        onClick = { resetConfirmPending = !resetConfirmPending },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    ) { Text("Reset", fontSize = 12.sp) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            resetConfirmPending = false
+                                            settingsOpen = false
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    ) { Text("Close", fontSize = 12.sp) }
+                                }
+                            }
+
+                            if (resetConfirmPending) {
+                                Surface(
+                                    color = Color(0xFF3B0E14),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.65f), RoundedCornerShape(10.dp)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Reset all settings & stop overlay?",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFFFECACA),
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            OutlinedButton(
+                                                onClick = { resetConfirmPending = false },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            ) { Text("Cancel", fontSize = 11.sp) }
+                                            Button(
+                                                onClick = ::resetAllSettings,
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            ) { Text("Confirm Reset", fontSize = 11.sp) }
+                                        }
+                                    }
                                 }
                             }
 
                             // Categorized Tab Bar
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 SettingsTab.entries.forEach { tab ->
                                     val selected = tab == activeTab
@@ -814,13 +1037,11 @@ fun AuralisApp(
                                             onClick = { activeTab = tab },
                                             colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            modifier = Modifier.weight(1f),
                                         ) { Text(tab.label, maxLines = 1, fontSize = 12.sp) }
                                     } else {
                                         OutlinedButton(
                                             onClick = { activeTab = tab },
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            modifier = Modifier.weight(1f),
                                         ) { Text(tab.label, maxLines = 1, fontSize = 12.sp) }
                                     }
                                 }
@@ -834,6 +1055,7 @@ fun AuralisApp(
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                key(resetGeneration) {
                                 when (activeTab) {
                                     SettingsTab.DISPLAY -> {
                                         Text("Screen Mode", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
@@ -868,7 +1090,11 @@ fun AuralisApp(
                                             style = MaterialTheme.typography.titleSmall,
                                             color = Color(0xFFE2E8F0),
                                         )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
                                             BackgroundMode.entries.forEach { bgMode ->
                                                 val selected = bgMode == backgroundMode
                                                 if (selected) {
@@ -879,8 +1105,7 @@ fun AuralisApp(
                                                             persistSettings(nextBackgroundMode = bgMode)
                                                         },
                                                         colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
-                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                                        modifier = Modifier.weight(1f),
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                                     ) { Text(bgMode.label, maxLines = 1, fontSize = 11.sp) }
                                                 } else {
                                                     OutlinedButton(
@@ -889,11 +1114,55 @@ fun AuralisApp(
                                                             onBackgroundModeChanged(bgMode)
                                                             persistSettings(nextBackgroundMode = bgMode)
                                                         },
-                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                                        modifier = Modifier.weight(1f),
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                                     ) { Text(bgMode.label, maxLines = 1, fontSize = 11.sp) }
                                                 }
                                             }
+                                        }
+
+                                        if (backgroundMode == BackgroundMode.DYNAMIC_SHADER) {
+                                            Text(
+                                                text = "Dynamic Shader Style",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFFCBD5E1),
+                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                DynamicShaderStyle.entries.forEach { styleOpt ->
+                                                    val selected = styleOpt == dynamicShaderStyle
+                                                    if (selected) {
+                                                        Button(
+                                                            onClick = {
+                                                                dynamicShaderStyle = styleOpt
+                                                                persistSettings(nextDynamicShaderStyle = styleOpt)
+                                                            },
+                                                            colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.secondary),
+                                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                                            modifier = Modifier.weight(1f),
+                                                        ) { Text(styleOpt.label, maxLines = 1, fontSize = 11.sp) }
+                                                    } else {
+                                                        OutlinedButton(
+                                                            onClick = {
+                                                                dynamicShaderStyle = styleOpt
+                                                                persistSettings(nextDynamicShaderStyle = styleOpt)
+                                                            },
+                                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                                            modifier = Modifier.weight(1f),
+                                                        ) { Text(styleOpt.label, maxLines = 1, fontSize = 11.sp) }
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = if (dynamicShaderStyle == DynamicShaderStyle.SYNC_SONG_ART) {
+                                                    "Blends top, bottom, left, and right screen glow from matching regions of the song's album art."
+                                                } else {
+                                                    "Smoothly blends theme accent colors across the screen with zero wgpu overhead."
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFF94A3B8),
+                                            )
                                         }
 
                                         if (backgroundMode == BackgroundMode.IMAGE) {
@@ -1204,26 +1473,31 @@ fun AuralisApp(
                                     }
 
                                     SettingsTab.VISUALIZER -> {
+                                        val hasSphere = params.visualizerStyle != 1
+                                        val hasEdge = params.visualizerStyle == 1 ||
+                                            params.visualizerStyle == 2 ||
+                                            params.visualizerStyle == 4
                                         val isLiteStyle = params.visualizerStyle == 1 ||
                                             params.visualizerStyle == 3 ||
                                             params.visualizerStyle == 4
                                         val styleSummary = when (params.visualizerStyle) {
                                             0 -> "Full GPU atomic particle sphere (highest visual fidelity, matches NCS GLava)."
-                                            1 -> "Smooth rounded edge-only glow — zero compute shaders, lowest GPU use."
+                                            1 -> "Smooth rounded edge-only glow — sphere controls disabled, lowest GPU use."
                                             2 -> "Full GPU atomic particle sphere combined with rounded Fluid Edge glow."
                                             3 -> "Single-pass NCS-style sphere — zero compute/atomics (~4x faster, ideal for low-end devices)."
                                             else -> "Single-pass NCS-style sphere + rounded Fluid Edge glow (zero compute/atomics)."
                                         }
 
-                                        // Sub-category bar inside Visualizer tab
+                                        // Sub-category bar inside Visualizer tab (disables sphere-only tabs in Edge-only mode)
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp),
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
                                             VisualizerSection.entries.forEach { sec ->
+                                                val enabled = hasSphere || (sec != VisualizerSection.SPHERE_GRID && sec != VisualizerSection.MOTION_AUDIO)
                                                 val selected = sec == activeVizSection
-                                                if (selected) {
+                                                if (selected && enabled) {
                                                     Button(
                                                         onClick = { activeVizSection = sec },
                                                         colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.secondary),
@@ -1232,7 +1506,9 @@ fun AuralisApp(
                                                 } else {
                                                     OutlinedButton(
                                                         onClick = { activeVizSection = sec },
+                                                        enabled = enabled,
                                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                        modifier = Modifier.alpha(if (enabled) 1f else 0.42f),
                                                     ) { Text(sec.label, maxLines = 1, fontSize = 11.sp) }
                                                 }
                                             }
@@ -1248,15 +1524,21 @@ fun AuralisApp(
                                                 ) {
                                                     StyleOptions.forEach { (styleId, label) ->
                                                         val selected = params.visualizerStyle == styleId
+                                                        val onPickStyle = {
+                                                            updateParams(params.copy(visualizerStyle = styleId))
+                                                            if (styleId == 1 && (activeVizSection == VisualizerSection.SPHERE_GRID || activeVizSection == VisualizerSection.MOTION_AUDIO)) {
+                                                                activeVizSection = VisualizerSection.PRESETS
+                                                            }
+                                                        }
                                                         if (selected) {
                                                             Button(
-                                                                onClick = { updateParams(params.copy(visualizerStyle = styleId)) },
+                                                                onClick = onPickStyle,
                                                                 colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
                                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                                             ) { Text(label, maxLines = 1, fontSize = 11.sp) }
                                                         } else {
                                                             OutlinedButton(
-                                                                onClick = { updateParams(params.copy(visualizerStyle = styleId)) },
+                                                                onClick = onPickStyle,
                                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                                             ) { Text(label, maxLines = 1, fontSize = 11.sp) }
                                                         }
@@ -1268,7 +1550,37 @@ fun AuralisApp(
                                                     color = Color(0xFF94A3B8),
                                                 )
 
-                                                Text("Built-in Presets", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                if (hasEdge) {
+                                                    Spacer(Modifier.height(2.dp))
+                                                    Text("Fluid Edge Options", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        OutlinedButton(
+                                                            onClick = { updateParams(params.copy(edgeDynamic = !params.edgeDynamic)) },
+                                                            modifier = Modifier.weight(1f),
+                                                        ) {
+                                                            Text(
+                                                                if (params.edgeDynamic) "Dynamic (Rotating n-Band): ON" else "Dynamic (Rotating n-Band): OFF",
+                                                                fontSize = 11.sp,
+                                                                maxLines = 1,
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = if (params.edgeDynamic) {
+                                                            "Smoothly rotates 12 frequency bands around the perimeter so each edge section reacts independently."
+                                                        } else {
+                                                            "Uniform perimeter glow pulsing with bass and overall audio energy."
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF94A3B8),
+                                                    )
+                                                }
+
+                                                Text("Built-in Presets (Auralis, WayVes & GLava)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
                                                 FlowRow(
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1278,13 +1590,12 @@ fun AuralisApp(
                                                         val active = preset == selectedPreset
                                                         val applyPreset = {
                                                             selectedPreset = preset
+                                                            val presetParams = preset.toParams().copy(maxFps = params.maxFps)
                                                             updateParams(
-                                                                preset.toParams().copy(
-                                                                    maxFps = params.maxFps,
-                                                                    color = params.color,
-                                                                    glowColor = params.glowColor,
-                                                                ),
+                                                                presetParams,
                                                                 nextPreset = preset,
+                                                                nextColorTheme = ColorThemeMode.CUSTOM,
+                                                                nextAmbientSync = false,
                                                             )
                                                         }
                                                         if (active) {
@@ -1292,12 +1603,12 @@ fun AuralisApp(
                                                                 onClick = applyPreset,
                                                                 colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
                                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                            ) { Text(preset.displayName, fontSize = 12.sp) }
+                                                            ) { Text(preset.displayName, fontSize = 11.sp) }
                                                         } else {
                                                             OutlinedButton(
                                                                 onClick = applyPreset,
                                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                            ) { Text(preset.displayName, fontSize = 12.sp) }
+                                                            ) { Text(preset.displayName, fontSize = 11.sp) }
                                                         }
                                                     }
                                                 }
@@ -1517,66 +1828,135 @@ fun AuralisApp(
                                                 }
 
                                                 Text("Blending & Glow", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-                                                ParamSlider("Opacity", params.opacity, 0.04f..0.60f) {
+                                                ParamSlider("Opacity", params.opacity, 0.01f..0.99f) {
                                                     updateParams(params.copy(opacity = it))
                                                 }
-                                                ParamSlider("Overlap Strength", params.colorIntensityAddStrength, 0.0f..1.25f) {
+                                                LabeledSlider(
+                                                    label = "Opacity Multiplier: ${((params.opacityMultiplier * 100).roundToInt()) / 100.0}",
+                                                    value = params.opacityMultiplier,
+                                                    range = 0.0f..3.0f,
+                                                    onChange = { updateParams(params.copy(opacityMultiplier = it)) },
+                                                )
+                                                ParamSlider("Overlap Strength", params.colorIntensityAddStrength, 0.0f..2.0f) {
                                                     updateParams(params.copy(colorIntensityAddStrength = it))
                                                 }
-                                                ParamSlider("Glow Intensity", params.glowIntensity, 0.0f..2.5f) {
+                                                ParamSlider("Glow Intensity", params.glowIntensity, 0.0f..4.0f) {
                                                     updateParams(params.copy(glowIntensity = it))
                                                 }
                                                 LabeledSlider(
-                                                    label = "Glow Size: ${(params.glowSizeRatio * 1000).roundToInt() / 10.0}%",
+                                                    label = "Glow Size X: ${(params.glowSizeRatio * 1000).roundToInt() / 10.0}%",
                                                     value = params.glowSizeRatio,
-                                                    range = 0.005f..0.06f,
+                                                    range = 0.0f..0.15f,
                                                     onChange = { updateParams(params.copy(glowSizeRatio = it)) },
                                                 )
-                                                ParamSlider("Glow Light Strength", params.glowLightStrength, 0.0f..1.2f) {
-                                                    updateParams(params.copy(glowLightStrength = it))
-                                                }
                                                 LabeledSlider(
-                                                    label = "Brightness Offset: ${((params.glowBrightnessOffset * 100).roundToInt()) / 100.0}",
+                                                    label = "Glow Size Y (0=Match X): ${(params.glowSizeYRatio * 1000).roundToInt() / 10.0}%",
+                                                    value = params.glowSizeYRatio,
+                                                    range = 0.0f..0.15f,
+                                                    onChange = { updateParams(params.copy(glowSizeYRatio = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Glow Light Strength: ${((params.glowLightStrength * 100).roundToInt()) / 100.0}",
+                                                    value = params.glowLightStrength,
+                                                    range = 0.0f..2.0f,
+                                                    onChange = { updateParams(params.copy(glowLightStrength = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Glow Power / Offset: ${((params.glowBrightnessOffset * 100).roundToInt()) / 100.0}",
                                                     value = params.glowBrightnessOffset,
-                                                    range = -0.30f..0.60f,
+                                                    range = 0.0f..2.0f,
                                                     onChange = { updateParams(params.copy(glowBrightnessOffset = it)) },
                                                 )
+                                                ParamSlider("Glow Mix Alpha", params.glowMixAlpha, 0.0f..1.0f) {
+                                                    updateParams(params.copy(glowMixAlpha = it))
+                                                }
                                                 if (!isLiteStyle) {
+                                                    LabeledSlider(
+                                                        label = "Glow Color Influence: ${((params.glowColorInfluence * 100).roundToInt()) / 100.0}",
+                                                        value = params.glowColorInfluence,
+                                                        range = 0.0f..1.0f,
+                                                        onChange = { updateParams(params.copy(glowColorInfluence = it)) },
+                                                    )
                                                     LabeledSlider(
                                                         label = "Glow Directions (Full): ${params.glowDirections.roundToInt()}",
                                                         value = params.glowDirections,
-                                                        range = 6f..24f,
+                                                        range = 4f..32f,
                                                         onChange = { updateParams(params.copy(glowDirections = it.roundToInt().toFloat())) },
                                                     )
                                                     LabeledSlider(
                                                         label = "Glow Quality (Full): ${params.glowQuality.roundToInt()}",
                                                         value = params.glowQuality,
-                                                        range = 1f..8f,
+                                                        range = 1f..10f,
                                                         onChange = { updateParams(params.copy(glowQuality = it.roundToInt().toFloat())) },
+                                                    )
+                                                    LabeledSlider(
+                                                        label = "Glow Passes (Full): ${params.glowPasses}",
+                                                        value = params.glowPasses.toFloat(),
+                                                        range = 1f..3f,
+                                                        onChange = { updateParams(params.copy(glowPasses = it.roundToInt())) },
+                                                    )
+                                                    LabeledSlider(
+                                                        label = "Glow Offset Angle: ${params.glowOffsetAngle.roundToInt()}°",
+                                                        value = params.glowOffsetAngle,
+                                                        range = 0f..360f,
+                                                        onChange = { updateParams(params.copy(glowOffsetAngle = it)) },
+                                                    )
+                                                    LabeledSlider(
+                                                        label = "Glow Max Angle: ${params.glowMaxAngle.roundToInt()}°",
+                                                        value = params.glowMaxAngle,
+                                                        range = 15f..360f,
+                                                        onChange = { updateParams(params.copy(glowMaxAngle = it)) },
                                                     )
                                                 } else {
                                                     Text(
-                                                        text = "Glow directions & multi-tap quality are bypassed in Lite/Edge modes for maximum speed.",
+                                                        text = "Multi-tap glow directions, quality, passes & sweep angles apply in Full Atomic modes.",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = Color(0xFF94A3B8),
                                                     )
                                                 }
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    OutlinedButton(onClick = {
-                                                        updateParams(params.copy(glowBlendMode = if (params.glowBlendMode == 1) 0 else 1))
-                                                    }) {
-                                                        Text(if (params.glowBlendMode == 1) "Glow: Additive" else "Glow: Alpha Mix")
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    if (hasEdge) {
+                                                        OutlinedButton(onClick = {
+                                                            updateParams(params.copy(edgeDynamic = !params.edgeDynamic))
+                                                        }) {
+                                                            Text(if (params.edgeDynamic) "Dynamic Edge: ON" else "Dynamic Edge: OFF", fontSize = 11.sp)
+                                                        }
                                                     }
-                                                    OutlinedButton(onClick = {
-                                                        updateParams(params.copy(colorTracking = !params.colorTracking))
-                                                    }) {
-                                                        Text(if (params.colorTracking) "ColorTrack: ON" else "ColorTrack: OFF")
+                                                    if (hasSphere) {
+                                                        OutlinedButton(onClick = {
+                                                            updateParams(params.copy(glowBlendMode = if (params.glowBlendMode == 0) 1 else 0))
+                                                        }) {
+                                                            Text(if (params.glowBlendMode == 0) "Glow: Additive" else "Glow: Overlay", fontSize = 11.sp)
+                                                        }
+                                                        OutlinedButton(onClick = {
+                                                            updateParams(params.copy(glowMode = if (params.glowMode == 0) 1 else 0))
+                                                        }) {
+                                                            Text(if (params.glowMode == 0) "Tone: GLava" else "Tone: WayVes", fontSize = 11.sp)
+                                                        }
+                                                        OutlinedButton(onClick = {
+                                                            updateParams(params.copy(glowOnTop = !params.glowOnTop))
+                                                        }) {
+                                                            Text(if (params.glowOnTop) "Glow On Top: ON" else "Glow On Top: OFF", fontSize = 11.sp)
+                                                        }
+                                                        OutlinedButton(onClick = {
+                                                            updateParams(params.copy(colorBlendSubtract = !params.colorBlendSubtract))
+                                                        }) {
+                                                            Text(if (params.colorBlendSubtract) "Overlap: GLava (-cAS)" else "Overlap: WayVes", fontSize = 11.sp)
+                                                        }
+                                                        OutlinedButton(onClick = {
+                                                            updateParams(params.copy(colorTracking = !params.colorTracking))
+                                                        }) {
+                                                            Text(if (params.colorTracking) "ColorTrack: ON" else "ColorTrack: OFF", fontSize = 11.sp)
+                                                        }
                                                     }
                                                 }
                                             }
 
                                             VisualizerSection.SPHERE_GRID -> {
-                                                Text("Grid & Particles", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                Text("Base Form & Grid", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
                                                 if (params.visualizerStyle == 1) {
                                                     Text(
                                                         text = "Fluid Edge mode renders border glow only — switch to NCS Sphere or NCS Lite to see sphere and particle changes.",
@@ -1584,122 +1964,282 @@ fun AuralisApp(
                                                         color = Color(0xFF94A3B8),
                                                     )
                                                 }
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    OutlinedButton(onClick = {
-                                                        updateParams(params.copy(gridType = if (params.gridType == 0) 1 else 0))
-                                                    }) {
-                                                        Text(if (params.gridType == 0) "Grid: Flat Sheet" else "Grid: Polar Rings")
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    listOf(0 to "Rect Sheet", 1 to "Spherical", 2 to "Polar Rings").forEach { (id, label) ->
+                                                        val active = params.gridType == id
+                                                        if (active) {
+                                                            Button(
+                                                                onClick = { updateParams(params.copy(gridType = id)) },
+                                                                colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                            ) { Text(label, fontSize = 11.sp) }
+                                                        } else {
+                                                            OutlinedButton(
+                                                                onClick = { updateParams(params.copy(gridType = id)) },
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                            ) { Text(label, fontSize = 11.sp) }
+                                                        }
                                                     }
                                                     OutlinedButton(onClick = {
-                                                        updateParams(params.copy(radialDisplacement = !params.radialDisplacement))
+                                                        updateParams(params.copy(outerClampEnabled = !params.outerClampEnabled))
                                                     }) {
-                                                        Text(if (params.radialDisplacement) "Radial: ON" else "Radial: OFF")
+                                                        Text(if (params.outerClampEnabled) "Outer Clamp: ON" else "Outer Clamp: OFF", fontSize = 11.sp)
                                                     }
                                                 }
                                                 if (!isLiteStyle) {
-                                                    ParamSlider("Particle Density (Full)", params.particleDensity, 0.2f..2.0f) {
+                                                    ParamSlider("Particle Density (Full)", params.particleDensity, 0.15f..2.2f) {
                                                         updateParams(params.copy(particleDensity = it))
                                                     }
-                                                } else {
-                                                    Text(
-                                                        text = "Particle density is fixed/analytic in NCS Lite (zero particle scatter pass).",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = Color(0xFF94A3B8),
+                                                    LabeledSlider(
+                                                        label = "Z Grid Layers (Full): ${params.gridZLayers}",
+                                                        value = params.gridZLayers.toFloat(),
+                                                        range = 1f..8f,
+                                                        onChange = { updateParams(params.copy(gridZLayers = it.roundToInt())) },
+                                                    )
+                                                    LabeledSlider(
+                                                        label = "Z Span: ${((params.gridZSize * 100).roundToInt()) / 100.0}",
+                                                        value = params.gridZSize,
+                                                        range = 0.05f..2.0f,
+                                                        onChange = { updateParams(params.copy(gridZSize = it)) },
                                                     )
                                                 }
+                                                val fsX = params.formScale.getOrElse(0) { 2.0f }
+                                                val fsY = params.formScale.getOrElse(1) { 2.0f }
+                                                val fsZ = params.formScale.getOrElse(2) { 2.0f }
+                                                LabeledSlider(
+                                                    label = "Form Scale X: ${((fsX * 100).roundToInt()) / 100.0}",
+                                                    value = fsX,
+                                                    range = 0.5f..4.5f,
+                                                    onChange = { updateParams(params.copy(formScale = listOf(it, fsY, fsZ))) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Form Scale Y: ${((fsY * 100).roundToInt()) / 100.0}",
+                                                    value = fsY,
+                                                    range = 0.5f..4.5f,
+                                                    onChange = { updateParams(params.copy(formScale = listOf(fsX, it, fsZ))) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Form Scale Z: ${((fsZ * 100).roundToInt()) / 100.0}",
+                                                    value = fsZ,
+                                                    range = 0.5f..4.5f,
+                                                    onChange = { updateParams(params.copy(formScale = listOf(fsX, fsY, it))) },
+                                                )
                                                 LabeledSlider(
                                                     label = "Particle Size: ${(params.particleSize * 10).roundToInt() / 10.0}",
                                                     value = params.particleSize,
-                                                    range = 0.8f..5.5f,
+                                                    range = 0.5f..8.0f,
                                                     onChange = { updateParams(params.copy(particleSize = it)) },
                                                 )
-                                                ParamSlider("Particle Feather", params.particleFeather, 0.15f..2.0f) {
+                                                ParamSlider("Particle Feather", params.particleFeather, 0.0f..2.0f) {
                                                     updateParams(params.copy(particleFeather = it))
                                                 }
 
                                                 Text("Sphere Boundary", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-                                                ParamSlider("Sphere Radius", params.sphereRadiusRatio, 0.25f..0.92f) {
+                                                ParamSlider("Sphere Radius", params.sphereRadiusRatio, 0.0f..1.25f) {
                                                     updateParams(params.copy(sphereRadiusRatio = it))
                                                 }
-                                                ParamSlider("Sphere Feather", params.sphereFeather, 0.08f..0.95f) {
+                                                ParamSlider("Sphere Feather", params.sphereFeather, 0.0f..1.0f) {
                                                     updateParams(params.copy(sphereFeather = it))
+                                                }
+                                                LabeledSlider(
+                                                    label = "Sphere Strength: ${((params.sphereStrength * 100).roundToInt()) / 100.0}",
+                                                    value = params.sphereStrength,
+                                                    range = -1.5f..2.5f,
+                                                    onChange = { updateParams(params.copy(sphereStrength = it)) },
+                                                )
+                                                val scX = params.sphereCenter.getOrElse(0) { 0f }
+                                                val scY = params.sphereCenter.getOrElse(1) { 0f }
+                                                val scZ = params.sphereCenter.getOrElse(2) { 0f }
+                                                LabeledSlider("Sphere Center X: ${((scX * 100).roundToInt()) / 100.0}", scX, -0.8f..0.8f) {
+                                                    updateParams(params.copy(sphereCenter = listOf(it, scY, scZ)))
+                                                }
+                                                LabeledSlider("Sphere Center Y: ${((scY * 100).roundToInt()) / 100.0}", scY, -0.8f..0.8f) {
+                                                    updateParams(params.copy(sphereCenter = listOf(scX, it, scZ)))
+                                                }
+                                                LabeledSlider("Sphere Center Z: ${((scZ * 100).roundToInt()) / 100.0}", scZ, -0.8f..0.8f) {
+                                                    updateParams(params.copy(sphereCenter = listOf(scX, scY, it)))
+                                                }
+                                                val ssX = params.sphereScale.getOrElse(0) { 1f }
+                                                val ssY = params.sphereScale.getOrElse(1) { 1f }
+                                                val ssZ = params.sphereScale.getOrElse(2) { 1f }
+                                                LabeledSlider("Sphere Scale X: ${((ssX * 100).roundToInt()) / 100.0}", ssX, -1.0f..2.0f) {
+                                                    updateParams(params.copy(sphereScale = listOf(it, ssY, ssZ)))
+                                                }
+                                                LabeledSlider("Sphere Scale Y: ${((ssY * 100).roundToInt()) / 100.0}", ssY, -1.0f..2.0f) {
+                                                    updateParams(params.copy(sphereScale = listOf(ssX, it, ssZ)))
+                                                }
+                                                LabeledSlider("Sphere Scale Z: ${((ssZ * 100).roundToInt()) / 100.0}", ssZ, -1.0f..2.0f) {
+                                                    updateParams(params.copy(sphereScale = listOf(ssX, ssY, it)))
                                                 }
                                                 LabeledSlider(
                                                     label = "Edge Anti-Alias: ${(params.antiAlias * 10).roundToInt() / 10.0}",
                                                     value = params.antiAlias,
-                                                    range = 0.5f..10.0f,
+                                                    range = 0.5f..16.0f,
                                                     onChange = { updateParams(params.copy(antiAlias = it)) },
                                                 )
+
+                                                Text("3D Rotation & Pivot", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
                                                 LabeledSlider(
-                                                    label = "Rotation Speed: ${((params.rotationSpeed * 100).roundToInt()) / 100.0}",
+                                                    label = "Spin Speed: ${((params.rotationSpeed * 100).roundToInt()) / 100.0}",
                                                     value = params.rotationSpeed,
-                                                    range = -0.8f..0.8f,
+                                                    range = -1.5f..1.5f,
                                                     onChange = { updateParams(params.copy(rotationSpeed = it)) },
                                                 )
+                                                val rX = params.rotationAngles.getOrElse(0) { 0f }
+                                                val rY = params.rotationAngles.getOrElse(1) { 0f }
+                                                val rZ = params.rotationAngles.getOrElse(2) { 0f }
+                                                LabeledSlider("Rotate X: ${rX.roundToInt()}°", rX, -180f..180f) {
+                                                    updateParams(params.copy(rotationAngles = listOf(it, rY, rZ)))
+                                                }
+                                                LabeledSlider("Rotate Y: ${rY.roundToInt()}°", rY, -180f..180f) {
+                                                    updateParams(params.copy(rotationAngles = listOf(rX, it, rZ)))
+                                                }
+                                                LabeledSlider("Rotate Z: ${rZ.roundToInt()}°", rZ, -180f..180f) {
+                                                    updateParams(params.copy(rotationAngles = listOf(rX, rY, it)))
+                                                }
+                                                val rcX = params.rotationCenter.getOrElse(0) { 0f }
+                                                val rcY = params.rotationCenter.getOrElse(1) { 0f }
+                                                val rcZ = params.rotationCenter.getOrElse(2) { 0f }
+                                                LabeledSlider("Pivot X: ${((rcX * 100).roundToInt()) / 100.0}", rcX, -0.8f..0.8f) {
+                                                    updateParams(params.copy(rotationCenter = listOf(it, rcY, rcZ)))
+                                                }
+                                                LabeledSlider("Pivot Y: ${((rcY * 100).roundToInt()) / 100.0}", rcY, -0.8f..0.8f) {
+                                                    updateParams(params.copy(rotationCenter = listOf(rcX, it, rcZ)))
+                                                }
+                                                LabeledSlider("Pivot Z: ${((rcZ * 100).roundToInt()) / 100.0}", rcZ, -0.8f..0.8f) {
+                                                    updateParams(params.copy(rotationCenter = listOf(rcX, rcY, it)))
+                                                }
                                             }
 
                                             VisualizerSection.MOTION_AUDIO -> {
-                                                Text("Audio Reactivity", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-                                                ParamSlider("Bass Radius Pulse", params.radiusAudioMultiplier, 0.0f..0.45f) {
-                                                    updateParams(params.copy(radiusAudioMultiplier = it))
-                                                }
-                                                ParamSlider("Fractal Audio Mix", params.fractalAudioMixing, 0.0f..1.0f) {
-                                                    updateParams(params.copy(fractalAudioMixing = it))
-                                                }
-                                                ParamSlider("Audio Reaction", params.fractalAudioMultiplier, 0.0f..3.5f) {
-                                                    updateParams(params.copy(fractalAudioMultiplier = it))
-                                                }
-
-                                                Text("Fractal Field", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-                                                if (params.visualizerStyle == 3 || params.visualizerStyle == 4) {
-                                                    Text(
-                                                        text = "In NCS Lite, Complexity controls silk curtain layers (up to 4) for fast single-pass rendering.",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = Color(0xFF94A3B8),
-                                                    )
+                                                Text("Fractal Field (WayVes & GLava)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    OutlinedButton(onClick = {
+                                                        updateParams(params.copy(radialDisplacement = !params.radialDisplacement))
+                                                    }) {
+                                                        Text(if (params.radialDisplacement) "Radial Disp: ON" else "Radial Disp: OFF", fontSize = 11.sp)
+                                                    }
+                                                    OutlinedButton(onClick = {
+                                                        updateParams(params.copy(noiseType = if (params.noiseType == 0) 1 else 0))
+                                                    }) {
+                                                        Text(if (params.noiseType == 0) "Noise: Normal" else "Noise: Abs Ridged", fontSize = 11.sp)
+                                                    }
+                                                    OutlinedButton(onClick = {
+                                                        updateParams(params.copy(noiseLoop = !params.noiseLoop))
+                                                    }) {
+                                                        Text(if (params.noiseLoop) "Periodic Loop: ON" else "Periodic Loop: OFF", fontSize = 11.sp)
+                                                    }
                                                 }
                                                 LabeledSlider(
                                                     label = "Complexity (Octaves / Layers): ${params.complexity}",
                                                     value = params.complexity.toFloat(),
-                                                    range = 1f..5f,
+                                                    range = 1f..6f,
                                                     onChange = { updateParams(params.copy(complexity = it.roundToInt())) },
                                                 )
                                                 LabeledSlider(
                                                     label = "Fractal Scale: ${(params.fScale * 100).roundToInt() / 100.0}",
                                                     value = params.fScale,
-                                                    range = 0.4f..3.0f,
+                                                    range = 0.2f..18.0f,
                                                     onChange = { updateParams(params.copy(fScale = it)) },
                                                 )
-                                                ParamSlider("Octave Detail", params.octaveMultiplier, 0.05f..0.75f) {
+                                                ParamSlider("Octave Detail", params.octaveMultiplier, 0.01f..0.90f) {
                                                     updateParams(params.copy(octaveMultiplier = it))
                                                 }
                                                 LabeledSlider(
                                                     label = "Octave Scale: ${(params.octaveScale * 100).roundToInt() / 100.0}",
                                                     value = params.octaveScale,
-                                                    range = 0.6f..2.2f,
+                                                    range = 0.4f..2.8f,
                                                     onChange = { updateParams(params.copy(octaveScale = it)) },
                                                 )
                                                 LabeledSlider(
                                                     label = "Noise Gamma: ${(params.gamma * 100).roundToInt() / 100.0}",
                                                     value = params.gamma,
-                                                    range = 0.35f..2.2f,
+                                                    range = 0.2f..3.0f,
                                                     onChange = { updateParams(params.copy(gamma = it)) },
                                                 )
-                                                ParamSlider("Noise Multiplier", params.noiseMultiplier, 0.0f..2.2f) {
+                                                ParamSlider("Noise Multiplier", params.noiseMultiplier, 0.0f..3.0f) {
                                                     updateParams(params.copy(noiseMultiplier = it))
+                                                }
+                                                LabeledSlider(
+                                                    label = "Constant Noise Floor: ${((params.constantNoiseMultiplier * 100).roundToInt()) / 100.0}",
+                                                    value = params.constantNoiseMultiplier,
+                                                    range = 0.0f..1.0f,
+                                                    onChange = { updateParams(params.copy(constantNoiseMultiplier = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Noise Offset: ${((params.offset * 100).roundToInt()) / 100.0}",
+                                                    value = params.offset,
+                                                    range = -2.0f..2.0f,
+                                                    onChange = { updateParams(params.copy(offset = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Min Clamp: ${((params.minVal * 10).roundToInt()) / 10.0}",
+                                                    value = params.minVal,
+                                                    range = -8.0f..0.0f,
+                                                    onChange = { updateParams(params.copy(minVal = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Max Clamp: ${((params.maxVal * 10).roundToInt()) / 10.0}",
+                                                    value = params.maxVal,
+                                                    range = 0.0f..8.0f,
+                                                    onChange = { updateParams(params.copy(maxVal = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Affect Opacity: ${((params.affectOpacity * 100).roundToInt()) / 100.0}",
+                                                    value = params.affectOpacity,
+                                                    range = -1.5f..1.5f,
+                                                    onChange = { updateParams(params.copy(affectOpacity = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Affect Size: ${((params.affectSize * 100).roundToInt()) / 100.0}",
+                                                    value = params.affectSize,
+                                                    range = -3.0f..3.0f,
+                                                    onChange = { updateParams(params.copy(affectSize = it)) },
+                                                )
+                                                if (params.noiseLoop) {
+                                                    LabeledSlider(
+                                                        label = "Loop Frames: ${params.noiseLoopFrames}",
+                                                        value = params.noiseLoopFrames.toFloat(),
+                                                        range = 60f..600f,
+                                                        onChange = { updateParams(params.copy(noiseLoopFrames = it.roundToInt())) },
+                                                    )
+                                                }
+
+                                                val fdX = params.fractalDimensions.getOrElse(0) { 1f }
+                                                val fdY = params.fractalDimensions.getOrElse(1) { 1f }
+                                                val fdZ = params.fractalDimensions.getOrElse(2) { 1f }
+                                                val fdW = params.fractalDimensions.getOrElse(3) { 1f }
+                                                Text("Fractal Dimensions (X / Y / Z / W)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                LabeledSlider("Dim X: ${((fdX * 100).roundToInt()) / 100.0}", fdX, 0.2f..4.0f) {
+                                                    updateParams(params.copy(fractalDimensions = listOf(it, fdY, fdZ, fdW)))
+                                                }
+                                                LabeledSlider("Dim Y: ${((fdY * 100).roundToInt()) / 100.0}", fdY, 0.2f..4.0f) {
+                                                    updateParams(params.copy(fractalDimensions = listOf(fdX, it, fdZ, fdW)))
+                                                }
+                                                LabeledSlider("Dim Z: ${((fdZ * 100).roundToInt()) / 100.0}", fdZ, 0.2f..4.0f) {
+                                                    updateParams(params.copy(fractalDimensions = listOf(fdX, fdY, it, fdW)))
+                                                }
+                                                LabeledSlider("Dim W: ${((fdW * 100).roundToInt()) / 100.0}", fdW, 0.2f..4.0f) {
+                                                    updateParams(params.copy(fractalDimensions = listOf(fdX, fdY, fdZ, it)))
                                                 }
 
                                                 Text("Displacement (X / Y / Z)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-                                                val dX = params.displace.getOrElse(0) { 0.36f }
-                                                val dY = params.displace.getOrElse(1) { 0.32f }
-                                                val dZ = params.displace.getOrElse(2) { 0.44f }
-                                                ParamSlider("Displace X", dX, 0.0f..0.65f) {
+                                                val dX = params.displace.getOrElse(0) { 0.32f }
+                                                val dY = params.displace.getOrElse(1) { 0.28f }
+                                                val dZ = params.displace.getOrElse(2) { 0.34f }
+                                                LabeledSlider("Displace X: ${((dX * 100).roundToInt()) / 100.0}", dX, -1.2f..1.2f) {
                                                     updateParams(params.copy(displace = listOf(it, dY, dZ)))
                                                 }
-                                                ParamSlider("Displace Y", dY, 0.0f..0.65f) {
+                                                LabeledSlider("Displace Y: ${((dY * 100).roundToInt()) / 100.0}", dY, -1.2f..1.2f) {
                                                     updateParams(params.copy(displace = listOf(dX, it, dZ)))
                                                 }
-                                                ParamSlider("Displace Z", dZ, 0.0f..0.65f) {
+                                                LabeledSlider("Displace Z: ${((dZ * 100).roundToInt()) / 100.0}", dZ, -1.2f..1.2f) {
                                                     updateParams(params.copy(displace = listOf(dX, dY, it)))
                                                 }
 
@@ -1707,19 +2247,144 @@ fun AuralisApp(
                                                 val fX = params.flow.getOrElse(0) { 0.0f }
                                                 val fY = params.flow.getOrElse(1) { 0.18f }
                                                 val fZ = params.flow.getOrElse(2) { 0.0f }
-                                                val fW = params.flow.getOrElse(3) { 0.16f }
-                                                LabeledSlider("Flow X: ${((fX * 100).roundToInt()) / 100.0}", fX, -0.6f..0.6f) {
+                                                val fW = params.flow.getOrElse(3) { 0.12f }
+                                                LabeledSlider("Flow X: ${((fX * 100).roundToInt()) / 100.0}", fX, -1.5f..1.5f) {
                                                     updateParams(params.copy(flow = listOf(it, fY, fZ, fW)))
                                                 }
-                                                LabeledSlider("Flow Y: ${((fY * 100).roundToInt()) / 100.0}", fY, -0.6f..0.6f) {
+                                                LabeledSlider("Flow Y: ${((fY * 100).roundToInt()) / 100.0}", fY, -1.5f..1.5f) {
                                                     updateParams(params.copy(flow = listOf(fX, it, fZ, fW)))
                                                 }
-                                                LabeledSlider("Flow Z: ${((fZ * 100).roundToInt()) / 100.0}", fZ, -0.6f..0.6f) {
+                                                LabeledSlider("Flow Z: ${((fZ * 100).roundToInt()) / 100.0}", fZ, -1.5f..1.5f) {
                                                     updateParams(params.copy(flow = listOf(fX, fY, it, fW)))
                                                 }
-                                                ParamSlider("Flow Evolution", fW, 0.0f..0.65f) {
+                                                LabeledSlider("Flow Evolution: ${((fW * 100).roundToInt()) / 100.0}", fW, -1.5f..1.5f) {
                                                     updateParams(params.copy(flow = listOf(fX, fY, fZ, it)))
                                                 }
+                                            }
+
+                                            VisualizerSection.AUDIO_DSP -> {
+                                                Text("Shader Audio Reactivity", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                ParamSlider("Bass Radius Pulse", params.radiusAudioMultiplier, 0.0f..0.8f) {
+                                                    updateParams(params.copy(radiusAudioMultiplier = it))
+                                                }
+                                                ParamSlider("Fractal Audio Mix", params.fractalAudioMixing, 0.0f..1.0f) {
+                                                    updateParams(params.copy(fractalAudioMixing = it))
+                                                }
+                                                LabeledSlider(
+                                                    label = "Audio Reaction Multiplier: ${((params.fractalAudioMultiplier * 10).roundToInt()) / 10.0}",
+                                                    value = params.fractalAudioMultiplier,
+                                                    range = 0.0f..12.0f,
+                                                    onChange = { updateParams(params.copy(fractalAudioMultiplier = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Audio Exponent: ${((params.audioExponent * 100).roundToInt()) / 100.0}",
+                                                    value = params.audioExponent,
+                                                    range = 0.5f..2.5f,
+                                                    onChange = { updateParams(params.copy(audioExponent = it)) },
+                                                )
+
+                                                Text("WayVes Audio DSP Pipeline", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                LabeledSlider(
+                                                    label = "Gravity Drop Step: ${((params.audioGravity * 10).roundToInt()) / 10.0}",
+                                                    value = params.audioGravity,
+                                                    range = 0.5f..16.0f,
+                                                    onChange = { updateParams(params.copy(audioGravity = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "Average Frames: ${params.audioAverageFrames}",
+                                                    value = params.audioAverageFrames.toFloat(),
+                                                    range = 1f..16f,
+                                                    onChange = { updateParams(params.copy(audioAverageFrames = it.roundToInt())) },
+                                                )
+                                                ParamSlider("Smooth Factor", params.audioSmoothFactor, 0.0f..1.0f) {
+                                                    updateParams(params.copy(audioSmoothFactor = it))
+                                                }
+                                                LabeledSlider(
+                                                    label = "Adjacent Bins: ${params.audioAdjacentSamples}",
+                                                    value = params.audioAdjacentSamples.toFloat(),
+                                                    range = 0f..8f,
+                                                    onChange = { updateParams(params.copy(audioAdjacentSamples = it.roundToInt())) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "FFT Gain Scale: ${((params.audioFftScale * 100).roundToInt()) / 100.0}",
+                                                    value = params.audioFftScale,
+                                                    range = 0.25f..3.0f,
+                                                    onChange = { updateParams(params.copy(audioFftScale = it)) },
+                                                )
+                                                LabeledSlider(
+                                                    label = "FFT Bass Cutoff: ${(params.audioFftCutoff * 100).roundToInt()}%",
+                                                    value = params.audioFftCutoff,
+                                                    range = 0.0f..0.40f,
+                                                    onChange = { updateParams(params.copy(audioFftCutoff = it)) },
+                                                )
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    OutlinedButton(onClick = {
+                                                        updateParams(params.copy(audioSampleMode = (params.audioSampleMode + 1) % 3))
+                                                    }) {
+                                                        val lbl = when (params.audioSampleMode) {
+                                                            1 -> "Mode: Peak"
+                                                            2 -> "Mode: Hybrid"
+                                                            else -> "Mode: Average"
+                                                        }
+                                                        Text(lbl, fontSize = 11.sp)
+                                                    }
+                                                    OutlinedButton(onClick = {
+                                                        updateParams(params.copy(audioRoundFormula = (params.audioRoundFormula + 1) % 3))
+                                                    }) {
+                                                        val lbl = when (params.audioRoundFormula) {
+                                                            1 -> "Curve: Sinusoidal"
+                                                            2 -> "Curve: Linear"
+                                                            else -> "Curve: Circular"
+                                                        }
+                                                        Text(lbl, fontSize = 11.sp)
+                                                    }
+                                                }
+                                                if (params.audioSampleMode == 2) {
+                                                    ParamSlider("Hybrid Weight (Avg vs Peak)", params.audioHybridWeight, 0.0f..1.0f) {
+                                                        updateParams(params.copy(audioHybridWeight = it))
+                                                    }
+                                                }
+
+                                                Text("9-Point Frequency Sampling (WayVes)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                                Text(
+                                                    text = "Point 0 drives bass sphere pulse; Points 1–8 feed the sorted fractal audio response. Each point has its own step width (Δ).",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF94A3B8),
+                                                )
+                                                val pts = List(9) { i -> params.audioSamplePoints.getOrElse(i) { (i + 1) * 0.1f } }
+                                                val diffs = List(9) { i -> params.audioSampleDiffs.getOrElse(i) { 0.05f } }
+                                                pts.forEachIndexed { i, v ->
+                                                    val role = if (i == 0) "Bass" else "F$i"
+                                                    LabeledSlider(
+                                                        label = "Point $i ($role): ${((v * 100).roundToInt()) / 100.0}",
+                                                        value = v,
+                                                        range = 0.0f..1.0f,
+                                                        onChange = { next ->
+                                                            val updated = pts.toMutableList().apply { set(i, next) }
+                                                            updateParams(params.copy(audioSamplePoints = updated))
+                                                        },
+                                                    )
+                                                    LabeledSlider(
+                                                        label = "  Δ$i ($role Width): ${((diffs[i] * 100).roundToInt()) / 100.0}",
+                                                        value = diffs[i],
+                                                        range = 0.0f..0.25f,
+                                                        onChange = { next ->
+                                                            val updated = diffs.toMutableList().apply { set(i, next) }
+                                                            updateParams(params.copy(audioSampleDiffs = updated))
+                                                        },
+                                                    )
+                                                }
+                                                LabeledSlider(
+                                                    label = "Set All Δ Widths: ${((diffs[0] * 100).roundToInt()) / 100.0}",
+                                                    value = diffs[0],
+                                                    range = 0.0f..0.25f,
+                                                    onChange = { next ->
+                                                        updateParams(params.copy(audioSampleDiffs = List(9) { next }))
+                                                    },
+                                                )
                                             }
                                         }
                                     }
@@ -1880,6 +2545,74 @@ fun AuralisApp(
                                             )
                                         }
                                     }
+
+                                    SettingsTab.ABOUT -> {
+                                        val styleLabel = StyleOptions.firstOrNull { it.first == params.visualizerStyle }?.second ?: "Custom"
+                                        Text("About Auralis", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text(
+                                            text = "Version: $appVersion\nPlatform: ${platformDisplayName()}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFFCBD5E1),
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text("GPU API & Status", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                        Surface(
+                                            color = Color(0xFF0F172A),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp)),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Text(
+                                                    text = nativeStatus ?: "GPU status unavailable",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color(0xFF38BDF8),
+                                                )
+                                                Text(
+                                                    text = "Visualizer Style: $styleLabel • Max FPS: ${if (params.maxFps == 0) "Uncapped" else params.maxFps}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF94A3B8),
+                                                )
+                                                Text(
+                                                    text = "Background: ${backgroundMode.label}" +
+                                                        if (backgroundMode == BackgroundMode.DYNAMIC_SHADER) " (${dynamicShaderStyle.label})" else "",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF94A3B8),
+                                                )
+                                                Text(
+                                                    text = "Color Theme: ${colorTheme.label} • Overlay: ${if (overlayEnabled) "Active" else "Off"}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color(0xFF94A3B8),
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text("Help & Controls", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                        Text(
+                                            text = "• Tap any non-interactive area or top-right corner to show the HUD & Settings button.\n" +
+                                                "• Tap any lyric line or word to seek playback.\n" +
+                                                "• Desktop shortcuts: F11 toggles fullscreen; Esc exits fullscreen or stops the overlay.\n" +
+                                                "• Android audio: uses internal AudioPlaybackCapture only (never the microphone).\n" +
+                                                "• Low-end devices: pick NCS Lite or Fluid Edge, or switch Background to Dynamic Shader.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF94A3B8),
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text("Licenses & Credits", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                        Text(
+                                            text = "GPL-3.0 (LICENSE & THIRD_PARTY_NOTICES.md)\n" +
+                                                "• WayVes & NCS_Spectrum_GLava (GPL-3.0 shader math & presets)\n" +
+                                                "• webgl-noise by Stefan Gustavson (MIT periodic 4D Perlin noise)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFF94A3B8),
+                                        )
+                                    }
+                                }
                                 }
                             }
                         }

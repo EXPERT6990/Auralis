@@ -134,6 +134,7 @@ impl OffscreenRenderer {
         }
 
         let t = self.start.elapsed().as_secs_f32();
+        self.processor.configure(self.params.audio_dsp_config());
         let raw_audio = if self.is_playing {
             self.capture
                 .as_ref()

@@ -31,6 +31,7 @@ import dev.auralis.android.overlay.FluidEdgeOverlayService
 import dev.auralis.android.overlay.FluidEdgeOverlayState
 import dev.auralis.core.model.BackgroundMode
 import dev.auralis.core.model.ColorThemeMode
+import dev.auralis.core.model.DynamicShaderStyle
 import dev.auralis.core.model.LyricsStyle
 import dev.auralis.core.model.NcsParams
 import dev.auralis.core.model.OverlayEdges
@@ -109,6 +110,7 @@ class MainActivity : ComponentActivity() {
             ?: DisplayMode.LYRICS_AND_VISUALIZER
         latestDisplayMode = savedDisplayMode
         val savedBackgroundMode = BackgroundMode.fromName(savedSettings.backgroundModeName)
+        val savedDynamicShaderStyle = DynamicShaderStyle.fromName(savedSettings.dynamicShaderStyleName)
         latestBackgroundMode = savedBackgroundMode
         val savedColorTheme = ColorThemeMode.fromName(savedSettings.colorThemeName)
         latestParams = savedSettings.params.copy(colorTheme = savedColorTheme.themeId)
@@ -163,6 +165,7 @@ class MainActivity : ComponentActivity() {
                 initialAmbientTintEnabled = savedSettings.ambientTintEnabled,
                 initialAmbientSyncVisualizer = savedSettings.ambientSyncVisualizer,
                 initialBackgroundMode = savedBackgroundMode,
+                initialDynamicShaderStyle = savedDynamicShaderStyle,
                 initialBackgroundImagePath = savedSettings.backgroundImagePath,
                 initialBackgroundColor = savedSettings.backgroundColor,
                 initialColorTheme = savedColorTheme,
@@ -221,6 +224,15 @@ class MainActivity : ComponentActivity() {
                     "Shows Fluid Edge glow even when Auralis is closed."
                 },
                 onToggleOverlay = ::toggleFluidEdgeOverlay,
+                onStopOverlay = {
+                    if (FluidEdgeOverlayState.isRunning) {
+                        val stopIntent = Intent(this, FluidEdgeOverlayService::class.java).apply {
+                            action = FluidEdgeOverlayService.ACTION_STOP
+                        }
+                        startService(stopIntent)
+                    }
+                    overlayRunning = false
+                },
                 onOverlayEdgesChanged = { edges ->
                     latestOverlayEdges = edges
                     FluidEdgeOverlayState.updateEdges(edges.top, edges.bottom, edges.left, edges.right)

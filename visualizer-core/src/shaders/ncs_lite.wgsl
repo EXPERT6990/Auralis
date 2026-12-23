@@ -17,8 +17,17 @@ struct Uniforms {
     fractal_bounds: vec4<f32>,  // x: min_val, y: max_val, z: offset, w: radial_displacement
     displace: vec4<f32>,        // xyz: displacement ratios, w: GLava sorted 8-band fractal audio
     flow: vec4<f32>,            // xyz: flow speed, w: evolution speed
+    form_scale: vec4<f32>,      // xyz: baseForm.scale, w: grid_z_size
+    rotation_angles: vec4<f32>, // xyz: Euler angles (deg), w: opacity_multiplier
+    rotation_center: vec4<f32>, // xyz: rotation pivot offset (ratio), w: sphere_strength
+    sphere_center: vec4<f32>,   // xyz: sphere center offset (ratio), w: constant_noise_multiplier
+    sphere_scale: vec4<f32>,    // xyz: sphere push scale, w: affect_opacity
+    fractal_dims: vec4<f32>,    // xyzw: fractal domain dimensions divisor
+    fractal_fx: vec4<f32>,      // x: affect_size, y: noise_type (0=norm,1=abs), z: loop_frames, w: loop_enabled
+    glow_adv: vec4<f32>,        // x: size_y_ratio, y: offset_angle_deg, z: max_angle_deg, w: color_influence
     counts: vec4<u32>,          // x: grid_side, y: grid_type, z: complexity, w: glow_blend_mode
-    flags: vec4<u32>,           // x: color_tracking, y: visualizer_style (1=edge,3=lite,4=lite+edge), z: color_theme (0=custom,1=google)
+    flags: vec4<u32>,           // x: color_tracking, y: visualizer_style (1=edge,3=lite,4=lite+edge), z: color_theme (0=custom,1=google), w: packed_flags
+    extra_u: vec4<u32>,         // x: grid_z_layers, y: glow_passes, z: reserved, w: reserved
     spectrum: array<vec4<f32>, 16>, // 64 normalized FFT bins packed in uniform memory
 };
 
@@ -118,7 +127,8 @@ fn silk_wave(theta: f32, t: f32, layer: f32, scale: f32, radial_mode: bool) -> f
     // Soft C1 gamma curve avoids sharp derivative pinch points near zero crossings.
     let g = clamp(u.fractal_cfg.w, 0.35, 2.5);
     let mag = pow(sqrt(raw * raw + 0.015), g) - pow(0.015, g * 0.5);
-    raw = sign(raw) * max(0.0, mag) + u.fractal_bounds.z;
+    let sgn = select(sign(raw), 1.0, u.fractal_fx.y > 0.5);
+    raw = sgn * max(0.0, mag) + u.fractal_bounds.z;
     return clamp(raw, u.fractal_bounds.x, u.fractal_bounds.y);
 }
 
@@ -209,8 +219,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let base_r = clamp(u.sphere_cfg.x + bass * u.audio_misc.w, 0.25, 0.94);
 
         let disp_avg = (u.displace.x + u.displace.y + u.displace.z) * 0.3333;
-        let audio_amp = clamp(0.10 + audio_mix * u.glow_extra.z * 0.58, 0.08, 1.40);
-        let f_scale = clamp(u.fractal_cfg.z, 0.4, 3.0);
+        let audio_amp = clamp(0.10 + u.sphere_center.w * 2.0 + audio_mix * u.glow_extra.z * 0.35, 0.08, 1.40);
+        let f_scale = clamp(u.fractal_cfg.z * 0.38, 0.4, 3.0);
         let radial_mode = u.fractal_bounds.w > 0.5;
         let layers = max(1u, min(u.counts.z, 4u));
         let aa_px = max((u.particle_cfg.w * 0.38) / half_min, 0.004);
@@ -289,19 +299,22 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         }
 
         // Compose core, caustics, and glow using the same overlap controls as the full shader.
-        let total_density = rim_core * 1.28 + curtain_accum * (0.58 + opacity * 1.35) + caustic_accum * 0.55;
+        let total_density = rim_core * 1.28 + curtain_accum * (0.58 + opacity * u.rotation_angles.w * 1.35) + caustic_accum * 0.55;
         let energy = pow(max(total_density, 0.0001), 0.90 + add_s * 0.30);
         let hot_tint = mix(base_col, vec3<f32>(0.68, 0.93, 1.0), 0.62);
         let caustic_t = smoothstep(0.75, 2.35, energy);
         let core_rgb = mix(base_col, hot_tint, caustic_t * 0.66) * energy;
 
-        let glow_strength = max(0.0, u.glow_color.w + u.glow_extra.x) * mix_alpha;
+        let glow_strength = max(0.0, u.glow_color.w) * mix_alpha;
         let glow_rgb = g_col * ((rim_outer_glow + rim_inner_halo * inside_mask) * glow_strength * 0.62);
 
-        if (u.counts.w == 1u) {
+        if (u.counts.w == 0u) {
+            // 0 = Additive (matches WayVes glow.blendMode = 0)
             rgb = core_rgb + glow_rgb;
         } else {
-            rgb = mix(glow_rgb, core_rgb, clamp(energy * 0.82, 0.0, 1.0));
+            // 1 = Overlay / alpha-over (matches WayVes glow.blendMode = 1)
+            let above_a = clamp(energy * 0.82, 0.0, 1.0);
+            rgb = core_rgb + (1.0 - above_a) * glow_rgb;
         }
 
         let lum = length(rgb);
@@ -317,23 +330,42 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let corner_r = half_min * 0.16;
         let edge_dist = rounded_edge_dist(in.pos.xy, u.resolution, half_min, corner_r);
         let p_norm = (in.pos.xy - u.resolution * 0.5) / half_min;
-        let wave = 0.5 + 0.5 * (
-            sin(p_norm.x * 2.6 + u.time * (0.7 + u.flow.w * 1.8)) * 0.38 +
-            sin(p_norm.y * 2.4 - u.time * (0.6 + u.flow.w * 1.4)) * 0.34 +
-            sin((p_norm.x + p_norm.y) * 1.9 + u.time * 0.85) * 0.28
-        );
-        let spec_angle = atan2(p_norm.y, p_norm.x);
-        let local_spec = sample_spectrum_smooth(spec_angle);
         let energy = u.audio_misc.z;
         let bass = u.bass;
+        let edge_dynamic = (u.flags.w & 16u) != 0u;
 
-        let thickness = 0.065 + 0.095 * wave * (0.30 + energy * 0.90) + bass * 0.080 + local_spec * 0.040;
-        let falloff = pow(clamp(1.0 - edge_dist / max(thickness, 0.001), 0.0, 1.0), 3.15);
-        let rim_core = pow(clamp(1.0 - edge_dist / 0.016, 0.0, 1.0), 2.5) * (0.14 + bass * 0.42);
-        let edge_strength = (falloff * (0.30 + energy * 0.85) + rim_core) * max(0.08, u.glow_color.w * 0.72) * mix_alpha;
+        // Asymmetric rotating n-band perimeter wave (no abs() mirror symmetry).
+        var wave = 0.45;
+        var local_spec = energy * 0.5;
+        if (edge_dynamic) {
+            let rot = u.time * (0.055 + u.flow.w * 0.18);
+            let perim = fract((atan2(p_norm.y, p_norm.x) / TWO_PI) + 0.5 + rot);
+            var band_sum = 0.0;
+            var band_w = 0.0;
+            for (var bi = 0u; bi < 12u; bi = bi + 1u) {
+                let center_p = (f32(bi) + 0.5) / 12.0;
+                var d = abs(perim - center_p);
+                d = min(d, 1.0 - d);
+                let w = exp(-(d * d) * 46.0);
+                let bin_idx = (f32((bi * 5u + 2u) % 12u) + 0.5) / 12.0;
+                band_sum += sample_spectrum_raw(bin_idx) * w;
+                band_w += w;
+            }
+            local_spec = band_sum / max(band_w, 0.0001);
+            wave = 0.5 + 0.5 * (
+                sin(perim * TWO_PI * 2.0 + u.time * (0.85 + u.flow.w * 1.9)) * 0.36 +
+                sin(perim * TWO_PI * 3.0 - u.time * (0.62 + u.flow.w * 1.4) + 1.3) * 0.34 +
+                sin(perim * TWO_PI * 5.0 + u.time * 0.95 + 2.7) * 0.30
+            );
+        }
+
+        let thickness = 0.052 + 0.105 * wave * (0.25 + energy * 0.85) + bass * 0.060 + local_spec * 0.115;
+        let falloff = pow(clamp(1.0 - edge_dist / max(thickness, 0.001), 0.0, 1.0), 3.05);
+        let rim_core = pow(clamp(1.0 - edge_dist / 0.016, 0.0, 1.0), 2.5) * (0.14 + bass * 0.38 + local_spec * 0.25);
+        let edge_strength = (falloff * (0.28 + energy * 0.80 + local_spec * 0.45) + rim_core) * max(0.08, u.glow_color.w * 0.72) * max(0.25, mix_alpha);
         let edge_col = select(
-            mix(g_col, base_col, wave * 0.55),
-            google_rainbow(angle_norm_uv + u.time * 0.16 + wave * 0.10),
+            mix(g_col, base_col, clamp(wave * 0.55 + local_spec * 0.35, 0.0, 1.0)),
+            google_rainbow(angle_norm_uv + u.time * 0.16 + wave * 0.12),
             is_google,
         );
         rgb += edge_col * edge_strength;

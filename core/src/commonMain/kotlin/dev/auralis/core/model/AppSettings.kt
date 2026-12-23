@@ -29,11 +29,28 @@ enum class BackgroundMode(val label: String) {
     IMAGE("Image / GIF"),
 
     @SerialName("solid_color")
-    SOLID_COLOR("Solid Color");
+    SOLID_COLOR("Solid Color"),
+
+    @SerialName("dynamic_shader")
+    DYNAMIC_SHADER("Dynamic Shader");
 
     companion object {
         fun fromName(name: String): BackgroundMode =
             entries.firstOrNull { it.name == name } ?: SHADER
+    }
+}
+
+@Serializable
+enum class DynamicShaderStyle(val label: String) {
+    @SerialName("colored_blend")
+    COLORED_BLEND("Colored Blend"),
+
+    @SerialName("sync_song_art")
+    SYNC_SONG_ART("Sync with Song Art");
+
+    companion object {
+        fun fromName(name: String): DynamicShaderStyle =
+            entries.firstOrNull { it.name == name } ?: COLORED_BLEND
     }
 }
 
@@ -90,6 +107,7 @@ data class AppSettings(
     @SerialName("background_image_path") val backgroundImagePath: String = "",
     @SerialName("background_color") val backgroundColor: List<Float> = listOf(0.02f, 0.03f, 0.06f),
     @SerialName("color_theme") val colorThemeName: String = ColorThemeMode.CUSTOM.name,
+    @SerialName("dynamic_shader_style") val dynamicShaderStyleName: String = DynamicShaderStyle.COLORED_BLEND.name,
 ) {
     fun overlayEdges(): OverlayEdges = OverlayEdges(
         top = overlayEdgeTop,

@@ -156,11 +156,11 @@ impl ApplicationHandler for PreviewApp {
                                 (self.params.glow_intensity - 0.1).max(0.0);
                         }
                         KeyCode::KeyG => {
-                            self.params.grid_type = if self.params.grid_type == 0 { 1 } else { 0 };
-                            let label = if self.params.grid_type == 0 {
-                                "Grid: Spherical"
-                            } else {
-                                "Grid: Rectangular"
+                            self.params.grid_type = (self.params.grid_type + 1) % 3;
+                            let label = match self.params.grid_type {
+                                1 => "Grid: Spherical",
+                                2 => "Grid: Polar Rings",
+                                _ => "Grid: Rect Sheet",
                             };
                             self.toast(label);
                         }
@@ -238,6 +238,7 @@ impl ApplicationHandler for PreviewApp {
                 } else {
                     demo_audio_frame(t)
                 };
+                self.audio.configure(self.params.audio_dsp_config());
                 let smooth_audio = self.audio.process(&raw_audio);
 
                 if let Some(renderer) = &mut self.renderer {

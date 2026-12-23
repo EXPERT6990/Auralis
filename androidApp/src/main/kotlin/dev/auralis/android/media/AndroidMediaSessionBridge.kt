@@ -308,7 +308,7 @@ object AndroidMediaSessionBridge : MediaSessionBridge {
         return try {
             val pixels = IntArray(tw * th)
             scaled.getPixels(pixels, 0, tw, 0, 0, tw, th)
-            AlbumArtColorExtractor.extract(pixels)
+            AlbumArtColorExtractor.extract(pixels, tw, th)
         } finally {
             if (scaled !== working) scaled.recycle()
             if (working !== source) working.recycle()
