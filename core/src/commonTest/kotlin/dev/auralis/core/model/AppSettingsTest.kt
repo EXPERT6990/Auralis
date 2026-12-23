@@ -37,6 +37,10 @@ class AppSettingsTest {
         assertEquals("", decoded.backgroundImagePath)
         assertEquals(3, decoded.backgroundColor.size)
         assertEquals(ColorThemeMode.CUSTOM.name, decoded.colorThemeName)
+        assertEquals(DynamicShaderStyle.COLORED_BLEND.name, decoded.dynamicShaderStyleName)
+        assertEquals(false, decoded.aodEnabled)
+        assertEquals(30, decoded.aodTimeoutSeconds)
+        assertEquals(AodMouseAction.EXIT.name, decoded.aodMouseActionName)
     }
 
     @Test
@@ -64,6 +68,10 @@ class AppSettingsTest {
             backgroundImagePath = "/tmp/bg.gif",
             backgroundColor = listOf(0.1f, 0.2f, 0.3f),
             colorThemeName = ColorThemeMode.GOOGLE.name,
+            dynamicShaderStyleName = DynamicShaderStyle.SYNC_SONG_ART.name,
+            aodEnabled = true,
+            aodTimeoutSeconds = 60,
+            aodMouseActionName = AodMouseAction.IGNORE.name,
         )
 
         val encoded = json.encodeToString(original)
@@ -81,6 +89,10 @@ class AppSettingsTest {
         assertTrue(encoded.contains("\"background_image_path\""))
         assertTrue(encoded.contains("\"background_color\""))
         assertTrue(encoded.contains("\"color_theme\""))
+        assertTrue(encoded.contains("\"dynamic_shader_style\""))
+        assertTrue(encoded.contains("\"aod_enabled\""))
+        assertTrue(encoded.contains("\"aod_timeout_seconds\""))
+        assertTrue(encoded.contains("\"aod_mouse_action\""))
 
         val decoded = json.decodeFromString<AppSettings>(encoded)
         assertEquals(original, decoded)
@@ -91,5 +103,7 @@ class AppSettingsTest {
         assertEquals(BackgroundMode.SHADER, BackgroundMode.fromName("UNKNOWN_BG"))
         assertEquals(ColorThemeMode.GOOGLE, ColorThemeMode.fromName(decoded.colorThemeName))
         assertEquals(ColorThemeMode.CUSTOM, ColorThemeMode.fromName("UNKNOWN_THEME"))
+        assertEquals(AodMouseAction.IGNORE, AodMouseAction.fromName(decoded.aodMouseActionName))
+        assertEquals(AodMouseAction.EXIT, AodMouseAction.fromName("UNKNOWN_ACTION"))
     }
 }

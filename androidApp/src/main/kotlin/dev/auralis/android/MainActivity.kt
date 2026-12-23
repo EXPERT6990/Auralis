@@ -25,10 +25,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import dev.auralis.android.aod.AodMonitorService
 import dev.auralis.android.audio.AudioPlaybackCaptureService
 import dev.auralis.android.media.AndroidMediaSessionBridge
 import dev.auralis.android.overlay.FluidEdgeOverlayService
 import dev.auralis.android.overlay.FluidEdgeOverlayState
+import dev.auralis.core.model.AodMouseAction
 import dev.auralis.core.model.BackgroundMode
 import dev.auralis.core.model.ColorThemeMode
 import dev.auralis.core.model.DynamicShaderStyle
@@ -117,7 +119,9 @@ class MainActivity : ComponentActivity() {
         val savedPreset = PresetId.entries.firstOrNull { it.name == savedSettings.selectedPresetName }
             ?: PresetId.FLUID_EDGE
         val savedLyricsStyle = LyricsStyle.fromName(savedSettings.lyricsStyleName)
+        val savedAodMouseAction = AodMouseAction.fromName(savedSettings.aodMouseActionName)
         val savedOverlayEdges = savedSettings.overlayEdges()
+        syncAodService(savedSettings.aodEnabled)
         latestOverlayEdges = savedOverlayEdges
         FluidEdgeOverlayState.updateColor(
             latestParams.color,
@@ -169,6 +173,17 @@ class MainActivity : ComponentActivity() {
                 initialBackgroundImagePath = savedSettings.backgroundImagePath,
                 initialBackgroundColor = savedSettings.backgroundColor,
                 initialColorTheme = savedColorTheme,
+                initialAodEnabled = savedSettings.aodEnabled,
+                initialAodTimeoutSeconds = savedSettings.aodTimeoutSeconds,
+                initialAodMouseAction = savedAodMouseAction,
+                aodStatus = if (savedSettings.aodEnabled || AodMonitorService.isRunning) {
+                    "Armed: opens fullscreen Auralis AOD automatically when screen turns off or locks."
+                } else {
+                    "Launches fullscreen Custom AOD automatically when the screen locks."
+                },
+                onAodSettingsChanged = { enabled, _, _ ->
+                    syncAodService(enabled)
+                },
                 pickedBackgroundImagePath = pickedBgPath,
                 pickedBackgroundImageNonce = pickedBgNonce,
                 mediaBridge = AndroidMediaSessionBridge,
@@ -444,5 +459,21 @@ class MainActivity : ComponentActivity() {
 
     private fun openNotificationAccessSettings() {
         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    private fun syncAodService(enabled: Boolean) {
+        if (enabled) {
+            if (!AodMonitorService.isRunning) {
+                val startIntent = Intent(this, AodMonitorService::class.java).apply {
+                    action = AodMonitorService.ACTION_START
+                }
+                ContextCompat.startForegroundService(this, startIntent)
+            }
+        } else if (AodMonitorService.isRunning) {
+            val stopServiceIntent = Intent(this, AodMonitorService::class.java).apply {
+                action = AodMonitorService.ACTION_STOP
+            }
+            startService(stopServiceIntent)
+        }
     }
 }

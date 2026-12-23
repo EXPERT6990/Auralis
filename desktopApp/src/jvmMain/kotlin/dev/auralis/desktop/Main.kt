@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,6 +26,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import dev.auralis.core.model.AodMouseAction
 import dev.auralis.core.model.BackgroundMode
 import dev.auralis.core.model.ColorThemeMode
 import dev.auralis.core.model.DynamicShaderStyle
@@ -57,8 +59,10 @@ fun main() = application {
     val savedBackgroundMode = remember { BackgroundMode.fromName(savedSettings.backgroundModeName) }
     val savedDynamicShaderStyle = remember { DynamicShaderStyle.fromName(savedSettings.dynamicShaderStyleName) }
     val savedColorTheme = remember { ColorThemeMode.fromName(savedSettings.colorThemeName) }
+    val savedAodMouseAction = remember { AodMouseAction.fromName(savedSettings.aodMouseActionName) }
     val lyricsCacheStore = remember { DesktopLyricsCacheStore() }
     val desktopOverlay = remember { DesktopFluidEdgeOverlay() }
+    val aodMonitor = remember { DesktopAodMonitor() }
     val overlayAvailable = remember { desktopOverlay.isAvailable() }
     val scope = rememberCoroutineScope()
 
@@ -66,6 +70,11 @@ fun main() = application {
     var currentDisplayMode by remember { mutableStateOf(savedDisplayMode) }
     var currentBackgroundMode by remember { mutableStateOf(savedBackgroundMode) }
     var overlayEdges by remember { mutableStateOf(savedOverlayEdges) }
+    var aodEnabled by remember { mutableStateOf(savedSettings.aodEnabled) }
+    var aodTimeoutSeconds by remember { mutableIntStateOf(savedSettings.aodTimeoutSeconds.coerceIn(10, 600)) }
+    var aodMouseAction by remember { mutableStateOf(savedAodMouseAction) }
+    var aodActive by remember { mutableStateOf(false) }
+    var lastActivityMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var isPlaying by remember { mutableStateOf(false) }
     var overlayEnabled by remember { mutableStateOf(false) }
     var liveEnergy by remember { mutableFloatStateOf(0f) }
@@ -139,7 +148,29 @@ fun main() = application {
     val windowState = rememberWindowState(width = 960.dp, height = 640.dp)
     var previousPlacement by remember { mutableStateOf(WindowPlacement.Floating) }
 
+    fun enterAod() {
+        if (aodActive) return
+        if (windowState.placement != WindowPlacement.Fullscreen) {
+            previousPlacement = windowState.placement
+        }
+        aodMonitor.resetPointerBaseline()
+        aodActive = true
+        windowState.placement = WindowPlacement.Fullscreen
+    }
+
+    fun exitAod() {
+        if (!aodActive) return
+        aodActive = false
+        lastActivityMs = System.currentTimeMillis()
+        aodMonitor.resetPointerBaseline()
+        windowState.placement = previousPlacement
+    }
+
     fun toggleFullscreen() {
+        if (aodActive) {
+            exitAod()
+            return
+        }
         if (windowState.placement == WindowPlacement.Fullscreen) {
             windowState.placement = previousPlacement
         } else {
@@ -148,31 +179,74 @@ fun main() = application {
         }
     }
 
+    // Monitor global cursor movement & Linux D-Bus screen-lock/screensaver state for AOD triggers.
+    LaunchedEffect(aodEnabled, aodTimeoutSeconds, aodMouseAction) {
+        if (!aodEnabled) {
+            if (aodActive) exitAod()
+            return@LaunchedEffect
+        }
+        aodMonitor.resetPointerBaseline()
+        lastActivityMs = System.currentTimeMillis()
+        var lastLockPollMs = 0L
+        while (isActive) {
+            val now = System.currentTimeMillis()
+            val moved = aodMonitor.pollPointerMoved(thresholdPx = 6)
+            if (moved) {
+                if (aodActive) {
+                    if (aodMouseAction == AodMouseAction.EXIT) {
+                        exitAod()
+                    }
+                } else {
+                    lastActivityMs = now
+                }
+            }
+            if (now - lastLockPollMs >= 1_500L) {
+                lastLockPollMs = now
+                val lockTriggered = withContext(Dispatchers.IO) { aodMonitor.pollScreenLockTriggered() }
+                if (lockTriggered && !aodActive) {
+                    enterAod()
+                }
+            }
+            val idleMs = now - lastActivityMs
+            if (!aodActive && idleMs >= aodTimeoutSeconds.coerceIn(10, 600) * 1_000L) {
+                enterAod()
+            }
+            delay(250L)
+        }
+    }
+
     Window(
         onCloseRequest = ::exitApplication,
         title = "Auralis",
         icon = windowIcon,
         state = windowState,
+        alwaysOnTop = aodActive,
         onPreviewKeyEvent = { event ->
             if (event.type == KeyEventType.KeyDown) {
-                when (event.key) {
-                    Key.F11 -> {
-                        toggleFullscreen()
-                        true
-                    }
-                    Key.Escape -> when {
-                        windowState.placement == WindowPlacement.Fullscreen -> {
-                            windowState.placement = previousPlacement
+                lastActivityMs = System.currentTimeMillis()
+                if (aodActive) {
+                    exitAod()
+                    true
+                } else {
+                    when (event.key) {
+                        Key.F11 -> {
+                            toggleFullscreen()
                             true
                         }
-                        overlayEnabled -> {
-                            desktopOverlay.stop()
-                            overlayEnabled = false
-                            true
+                        Key.Escape -> when {
+                            windowState.placement == WindowPlacement.Fullscreen -> {
+                                windowState.placement = previousPlacement
+                                true
+                            }
+                            overlayEnabled -> {
+                                desktopOverlay.stop()
+                                overlayEnabled = false
+                                true
+                            }
+                            else -> false
                         }
                         else -> false
                     }
-                    else -> false
                 }
             } else {
                 false
@@ -196,6 +270,29 @@ fun main() = application {
             initialBackgroundImagePath = savedSettings.backgroundImagePath,
             initialBackgroundColor = savedSettings.backgroundColor,
             initialColorTheme = savedColorTheme,
+            initialAodEnabled = savedSettings.aodEnabled,
+            initialAodTimeoutSeconds = savedSettings.aodTimeoutSeconds,
+            initialAodMouseAction = savedAodMouseAction,
+            aodActive = aodActive,
+            aodStatus = if (aodEnabled) {
+                if (aodActive) {
+                    "AOD fullscreen active — press any key${if (aodMouseAction == AodMouseAction.EXIT) " or move mouse" else ""} to exit."
+                } else {
+                    "Armed: triggers on screen lock or after ${aodTimeoutSeconds}s idle (re-appears automatically when idle again)."
+                }
+            } else {
+                "Auto-launches fullscreen AOD on screen lock or idle timeout."
+            },
+            onAodSettingsChanged = { enabled, timeoutSec, mouseAct ->
+                aodEnabled = enabled
+                aodTimeoutSeconds = timeoutSec.coerceIn(10, 600)
+                aodMouseAction = mouseAct
+                lastActivityMs = System.currentTimeMillis()
+                if (!enabled && aodActive) {
+                    exitAod()
+                }
+            },
+            onExitAod = { exitAod() },
             pickedBackgroundImagePath = pickedBgPath,
             pickedBackgroundImageNonce = pickedBgNonce,
             mediaBridge = mediaBridge,

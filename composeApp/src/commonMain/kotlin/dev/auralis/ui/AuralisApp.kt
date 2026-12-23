@@ -77,6 +77,7 @@ import dev.auralis.core.lyrics.LrcParser
 import dev.auralis.core.lyrics.LrclibLyricsRepository
 import dev.auralis.core.lyrics.LyricsCacheStore
 import dev.auralis.core.lyrics.LyricsResult
+import dev.auralis.core.model.AodMouseAction
 import dev.auralis.core.model.AppSettings
 import dev.auralis.core.model.BackgroundMode
 import dev.auralis.core.model.ColorThemeMode
@@ -213,6 +214,13 @@ fun AuralisApp(
     initialBackgroundImagePath: String = "",
     initialBackgroundColor: List<Float> = listOf(0.02f, 0.03f, 0.06f),
     initialColorTheme: ColorThemeMode = ColorThemeMode.CUSTOM,
+    initialAodEnabled: Boolean = false,
+    initialAodTimeoutSeconds: Int = 30,
+    initialAodMouseAction: AodMouseAction = AodMouseAction.EXIT,
+    aodActive: Boolean = false,
+    aodStatus: String? = null,
+    onAodSettingsChanged: (enabled: Boolean, timeoutSeconds: Int, mouseAction: AodMouseAction) -> Unit = { _, _, _ -> },
+    onExitAod: (() -> Unit)? = null,
     appVersion: String = "0.2.0-beta",
     pickedBackgroundImagePath: String? = null,
     pickedBackgroundImageNonce: Int = 0,
@@ -281,6 +289,9 @@ fun AuralisApp(
         mutableStateOf(cleanRgbList(initialBackgroundColor, listOf(0.02f, 0.03f, 0.06f)))
     }
     var colorTheme by remember { mutableStateOf(initialColorTheme) }
+    var aodEnabled by remember { mutableStateOf(initialAodEnabled) }
+    var aodTimeoutSeconds by remember { mutableIntStateOf(initialAodTimeoutSeconds.coerceIn(10, 600)) }
+    var aodMouseAction by remember { mutableStateOf(initialAodMouseAction) }
     var googlePhase by remember { mutableFloatStateOf(0f) }
     var dynamicPhase by remember { mutableFloatStateOf(0f) }
     var newPresetName by remember { mutableStateOf("") }
@@ -309,6 +320,9 @@ fun AuralisApp(
         nextBackgroundImagePath: String = backgroundImagePath,
         nextBackgroundColor: List<Float> = backgroundColor,
         nextColorTheme: ColorThemeMode = colorTheme,
+        nextAodEnabled: Boolean = aodEnabled,
+        nextAodTimeoutSeconds: Int = aodTimeoutSeconds,
+        nextAodMouseAction: AodMouseAction = aodMouseAction,
     ) {
         onAppSettingsChanged(
             AppSettings(
@@ -331,6 +345,9 @@ fun AuralisApp(
                 backgroundImagePath = nextBackgroundImagePath,
                 backgroundColor = nextBackgroundColor,
                 colorThemeName = nextColorTheme.name,
+                aodEnabled = nextAodEnabled,
+                aodTimeoutSeconds = nextAodTimeoutSeconds,
+                aodMouseActionName = nextAodMouseAction.name,
             ),
         )
     }
@@ -423,6 +440,9 @@ fun AuralisApp(
         backgroundImagePath = defaults.backgroundImagePath
         backgroundColor = defaults.backgroundColor
         colorTheme = defaultTheme
+        aodEnabled = defaults.aodEnabled
+        aodTimeoutSeconds = defaults.aodTimeoutSeconds
+        aodMouseAction = AodMouseAction.EXIT
         syncOffsetMs = 0L
         newPresetName = ""
         presetJsonText = ""
@@ -432,6 +452,7 @@ fun AuralisApp(
         resetStatusMessage = "✓ All settings reset to defaults."
         resetGeneration += 1
         onStopOverlay?.invoke()
+        onAodSettingsChanged(defaults.aodEnabled, defaults.aodTimeoutSeconds, AodMouseAction.EXIT)
         onDisplayModeChanged(defaultMode)
         onBackgroundModeChanged(defaultBgMode)
         onOverlayEdgesChanged(defaultEdges)
@@ -452,12 +473,29 @@ fun AuralisApp(
             nextBackgroundImagePath = defaults.backgroundImagePath,
             nextBackgroundColor = defaults.backgroundColor,
             nextColorTheme = defaultTheme,
+            nextAodEnabled = defaults.aodEnabled,
+            nextAodTimeoutSeconds = defaults.aodTimeoutSeconds,
+            nextAodMouseAction = AodMouseAction.EXIT,
         )
     }
 
     fun revealHud() {
+        if (aodActive) {
+            if (aodMouseAction == AodMouseAction.EXIT) {
+                onExitAod?.invoke()
+            }
+            return
+        }
         hudVisible = true
         hudTouchNonce += 1
+    }
+
+    LaunchedEffect(aodActive) {
+        if (aodActive) {
+            settingsOpen = false
+            hudVisible = false
+            hudScrubbing = false
+        }
     }
 
     // Auto-hide the settings icon & playback controls HUD after 3.5s of inactivity.
@@ -1469,6 +1507,87 @@ fun AuralisApp(
                                                 actionLabel = bannerActionLabel,
                                                 onAction = onBannerAction,
                                             )
+                                        }
+
+                                        Spacer(Modifier.height(4.dp))
+                                        Text("Always-On Display (AOD) & Lock Screen", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+                                        if (aodStatus != null) {
+                                            Text(aodStatus, style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
+                                        }
+                                        Button(
+                                            onClick = {
+                                                val next = !aodEnabled
+                                                aodEnabled = next
+                                                onAodSettingsChanged(next, aodTimeoutSeconds, aodMouseAction)
+                                                persistSettings(nextAodEnabled = next)
+                                            },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (aodEnabled) Color(0xFFDC2626) else AuralisColors.primary,
+                                            ),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(if (aodEnabled) "Disable AOD / Lock-Screen Trigger" else "Enable AOD / Lock-Screen Trigger")
+                                        }
+                                        Text("Idle Timeout (Auto Re-Appear)", style = MaterialTheme.typography.bodySmall, color = Color(0xFFCBD5E1))
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            listOf(15, 30, 60, 120, 300).forEach { sec ->
+                                                val active = aodTimeoutSeconds == sec
+                                                val label = if (sec < 60) "${sec}s" else "${sec / 60}m"
+                                                if (active) {
+                                                    Button(
+                                                        onClick = {
+                                                            aodTimeoutSeconds = sec
+                                                            onAodSettingsChanged(aodEnabled, sec, aodMouseAction)
+                                                            persistSettings(nextAodTimeoutSeconds = sec)
+                                                        },
+                                                        colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.secondary),
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                    ) { Text(label, fontSize = 11.sp) }
+                                                } else {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            aodTimeoutSeconds = sec
+                                                            onAodSettingsChanged(aodEnabled, sec, aodMouseAction)
+                                                            persistSettings(nextAodTimeoutSeconds = sec)
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                    ) { Text(label, fontSize = 11.sp) }
+                                                }
+                                            }
+                                        }
+                                        Text("On Mouse Move / Tap During AOD", style = MaterialTheme.typography.bodySmall, color = Color(0xFFCBD5E1))
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            AodMouseAction.entries.forEach { act ->
+                                                val active = aodMouseAction == act
+                                                if (active) {
+                                                    Button(
+                                                        onClick = {
+                                                            aodMouseAction = act
+                                                            onAodSettingsChanged(aodEnabled, aodTimeoutSeconds, act)
+                                                            persistSettings(nextAodMouseAction = act)
+                                                        },
+                                                        colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.secondary),
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                        modifier = Modifier.weight(1f),
+                                                    ) { Text(act.label, maxLines = 1, fontSize = 11.sp) }
+                                                } else {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            aodMouseAction = act
+                                                            onAodSettingsChanged(aodEnabled, aodTimeoutSeconds, act)
+                                                            persistSettings(nextAodMouseAction = act)
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                        modifier = Modifier.weight(1f),
+                                                    ) { Text(act.label, maxLines = 1, fontSize = 11.sp) }
+                                                }
+                                            }
                                         }
                                     }
 

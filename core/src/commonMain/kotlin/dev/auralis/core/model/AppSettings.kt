@@ -69,6 +69,20 @@ enum class ColorThemeMode(val label: String, val themeId: Int) {
 }
 
 @Serializable
+enum class AodMouseAction(val label: String) {
+    @SerialName("exit")
+    EXIT("Exit AOD"),
+
+    @SerialName("ignore")
+    IGNORE("Ignore");
+
+    companion object {
+        fun fromName(name: String): AodMouseAction =
+            entries.firstOrNull { it.name == name } ?: EXIT
+    }
+}
+
+@Serializable
 data class NamedPreset(
     val name: String,
     val params: NcsParams,
@@ -108,6 +122,9 @@ data class AppSettings(
     @SerialName("background_color") val backgroundColor: List<Float> = listOf(0.02f, 0.03f, 0.06f),
     @SerialName("color_theme") val colorThemeName: String = ColorThemeMode.CUSTOM.name,
     @SerialName("dynamic_shader_style") val dynamicShaderStyleName: String = DynamicShaderStyle.COLORED_BLEND.name,
+    @SerialName("aod_enabled") val aodEnabled: Boolean = false,
+    @SerialName("aod_timeout_seconds") val aodTimeoutSeconds: Int = 30,
+    @SerialName("aod_mouse_action") val aodMouseActionName: String = AodMouseAction.EXIT.name,
 ) {
     fun overlayEdges(): OverlayEdges = OverlayEdges(
         top = overlayEdgeTop,

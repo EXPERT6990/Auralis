@@ -80,6 +80,7 @@ Auralis/
 │       ├── DesktopBackgroundMedia.kt # Zero-dep Skia Codec image + animated GIF background renderer & file dialog
 │       ├── DesktopNativeVisualizer.kt # JNA wrapper around auralis_offscreen_* -> ImageBitmap
 │       ├── DesktopFluidEdgeOverlay.kt # Controls native Wayland click-through overlay (per-edge + theme stdin IPC)
+│       ├── DesktopAodMonitor.kt     # Linux D-Bus ScreenSaver lock + global MouseInfo idle AOD trigger
 │       ├── DesktopLyricsCacheStore.kt # On-disk JSON lyrics cache (`~/.cache/auralis/lyrics/`)
 │       ├── LinuxMprisMediaBridge.kt # MPRIS2 via `gdbus` + stuck-Position fix + artUrl -> ambientColors + transport controls
 │       └── DesktopVisualizerHost.kt # DesktopPresetStore + standalone `auralis-preview` helper
@@ -97,6 +98,8 @@ Auralis/
             ├── AndroidLyricsCacheStore.kt # On-disk JSON lyrics cache (cacheDir/lyrics_cache)
             ├── NativeVisualizerBridge.kt
             ├── audio/AudioPlaybackCaptureService.kt # Internal playback PCM -> Rust rustfft (no mic)
+            ├── aod/AodMonitorService.kt           # ACTION_SCREEN_OFF FGS launching CustomAodActivity
+            ├── aod/CustomAodActivity.kt           # Fullscreen lock-screen AOD hosting exact AuralisApp state
             ├── overlay/FluidEdgeOverlayService.kt   # Click-through Fluid Edge background overlay (+ Google Theme)
             └── media/AndroidMediaSessionBridge.kt   # seekTo + playPause/skip + album-art -> ambientColors
 ```
