@@ -86,7 +86,7 @@ class DesktopNativeVisualizer private constructor(
             }
             val ok = native.auralis_offscreen_render_rgba(handle, rgbaBytes, rgbaBytes.size.toLong())
             if (ok == 0) return null
-            val info = ImageInfo(curWidth, curHeight, ColorType.RGBA_8888, ColorAlphaType.OPAQUE)
+            val info = ImageInfo(curWidth, curHeight, ColorType.RGBA_8888, ColorAlphaType.PREMUL)
             val image = Image.makeRaster(info, rgbaBytes, curWidth * 4)
             return image.toComposeImageBitmap()
         }

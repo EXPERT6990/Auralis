@@ -86,6 +86,19 @@ mod desktop_c_abi {
     }
 
     #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn auralis_offscreen_set_demo_audio(
+        handle: *mut OffscreenRenderer,
+        enabled: bool,
+    ) {
+        if handle.is_null() {
+            return;
+        }
+        unsafe {
+            (*handle).set_demo_audio(enabled);
+        }
+    }
+
+    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn auralis_offscreen_render_rgba(
         handle: *mut OffscreenRenderer,
         out_ptr: *mut u8,

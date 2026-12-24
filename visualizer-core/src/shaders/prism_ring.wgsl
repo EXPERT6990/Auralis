@@ -297,9 +297,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         rgb += edge_col * falloff * (0.24 + energy * 0.72 + edge_spec * 0.42) * max(0.15, glow_int * 0.65);
     }
 
+    let mapped_rgb = soft_highlight(rgb);
+    let transparent_bg = (u.counts.w & 2u) != 0u;
+    if (transparent_bg) {
+        let out_a = clamp(max(mapped_rgb.r, max(mapped_rgb.g, mapped_rgb.b)) * 1.15, 0.0, 1.0);
+        let premul = min(mapped_rgb, vec3<f32>(out_a));
+        return vec4<f32>(premul, out_a);
+    }
+
     var bg = vec3<f32>(0.0028, 0.0038, 0.0085);
     if (u.counts.y == 1u) {
         bg += google_rainbow(in.uv.x * 0.4 + in.uv.y * 0.25 + u.time * 0.06) * (0.005 + energy * 0.007);
     }
-    return vec4<f32>(bg + soft_highlight(rgb), 1.0);
+    return vec4<f32>(bg + mapped_rgb, 1.0);
 }

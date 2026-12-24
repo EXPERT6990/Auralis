@@ -120,6 +120,8 @@ internal val StyleOptions = listOf(
     4 to "Lite + Edge",
     5 to "Prism Ring",
     6 to "Prism + Edge",
+    7 to "Fluid Sim",
+    8 to "Fluid + Edge",
     1 to "Fluid Edge",
 )
 
@@ -572,7 +574,8 @@ fun AuralisApp(
         }
     }
 
-    val showVisualizer = displayMode != DisplayMode.LYRICS_ONLY && backgroundMode == BackgroundMode.SHADER
+    val showVisualizer = displayMode != DisplayMode.LYRICS_ONLY &&
+        (backgroundMode == BackgroundMode.SHADER || params.transparentBackground)
     val showLyrics = displayMode != DisplayMode.VISUALIZER_ONLY
     val solidBgColor = remember(backgroundColor) {
         Color(
@@ -713,6 +716,11 @@ fun AuralisApp(
                         )
                     }
                 }
+            }
+
+            // 1b. Optional transparent shader overlay directly above custom Image/GIF, Dynamic Shader, or Solid Color.
+            if (backgroundMode != BackgroundMode.SHADER && showVisualizer && visualizerSlot != null) {
+                visualizerSlot(Modifier.fillMaxSize())
             }
 
             // Ambient tint wash (album-art tint or Google rainbow wash) over background.

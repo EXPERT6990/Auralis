@@ -56,23 +56,28 @@ import kotlin.math.roundToInt
 @Composable
 internal fun VisualizerSettingsTab(state: AuralisSettingsState) {
     val isPrismStyle = state.params.visualizerStyle == 5 || state.params.visualizerStyle == 6
-    val hasSphere = state.params.visualizerStyle != 1 && !isPrismStyle
+    val isFluidStyle = state.params.visualizerStyle == 7 || state.params.visualizerStyle == 8
+    val hasSphere = state.params.visualizerStyle != 1 && !isPrismStyle && !isFluidStyle
     val hasEdge = state.params.visualizerStyle == 1 ||
         state.params.visualizerStyle == 2 ||
         state.params.visualizerStyle == 4 ||
-        state.params.visualizerStyle == 6
+        state.params.visualizerStyle == 6 ||
+        state.params.visualizerStyle == 8
     val isLiteStyle = state.params.visualizerStyle == 1 ||
         state.params.visualizerStyle == 3 ||
         state.params.visualizerStyle == 4 ||
-        isPrismStyle
+        isPrismStyle ||
+        isFluidStyle
     val styleSummary = when (state.params.visualizerStyle) {
         0 -> "Full GPU atomic particle sphere (highest visual fidelity, matches NCS GLava)."
         1 -> "Smooth rounded edge-only glow — sphere controls disabled, lowest GPU use."
         2 -> "Full GPU atomic particle sphere combined with rounded Fluid Edge glow."
         3 -> "Single-pass NCS-style sphere — zero compute/atomics (~4x faster, ideal for low-end devices)."
         4 -> "Single-pass NCS-style sphere + rounded Fluid Edge glow (zero compute/atomics)."
-        5 -> "Dedicated single-pass holographic orbital ring (`prism_ring.wgsl`) — iridescent soap-film rim, sweeping plasma arcs & diamond sparkles. Toggle ColorTrack for custom duo-tone tint."
-        else -> "Dedicated holographic orbital ring (`prism_ring.wgsl`) + rounded Fluid Edge glow."
+        5 -> "Dedicated single-pass holographic orbital ring (prism_ring.wgsl) — iridescent soap-film rim, sweeping plasma arcs & diamond sparkles."
+        6 -> "Dedicated holographic orbital ring (prism_ring.wgsl) + rounded Fluid Edge glow."
+        7 -> "Music-reactive Eulerian Navier-Stokes fluid simulation (fluid.wgsl) — incompressible swirling ink plumes driven purely by FFT beats."
+        else -> "Music-reactive Navier-Stokes fluid simulation (fluid.wgsl) + rounded Fluid Edge glow."
     }
 
     FlowRow(
@@ -126,7 +131,7 @@ private fun VisualizerPresetsSection(
             val selected = state.params.visualizerStyle == styleId
             val onPickStyle = {
                 state.updateParams(state.params.copy(visualizerStyle = styleId))
-                if ((styleId == 1 || styleId == 5 || styleId == 6) && (state.activeVizSection == VisualizerSection.SPHERE_GRID || state.activeVizSection == VisualizerSection.MOTION_AUDIO)) {
+                if ((styleId == 1 || styleId in 5..8) && (state.activeVizSection == VisualizerSection.SPHERE_GRID || state.activeVizSection == VisualizerSection.MOTION_AUDIO)) {
                     state.activeVizSection = VisualizerSection.PRESETS
                 }
             }
@@ -147,6 +152,30 @@ private fun VisualizerPresetsSection(
     Text(
         text = styleSummary,
         style = MaterialTheme.typography.bodySmall,
+        color = Color(0xFF94A3B8),
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (state.params.transparentBackground) {
+            Button(
+                onClick = { state.updateParams(state.params.copy(transparentBackground = false)) },
+                colors = ButtonDefaults.buttonColors(containerColor = AuralisColors.primary),
+                modifier = Modifier.weight(1f),
+            ) { Text("Transparent Shader Compositing: ON", fontSize = 11.sp, maxLines = 1) }
+        } else {
+            OutlinedButton(
+                onClick = { state.updateParams(state.params.copy(transparentBackground = true)) },
+                modifier = Modifier.weight(1f),
+            ) { Text("Transparent Shader Compositing: OFF", fontSize = 11.sp, maxLines = 1) }
+        }
+    }
+    Text(
+        text = "When ON, the live visualizer renders with alpha so Image/GIF, Dynamic Shader, or Solid Color backgrounds show through underneath.",
+        style = MaterialTheme.typography.labelSmall,
         color = Color(0xFF94A3B8),
     )
 
@@ -532,11 +561,16 @@ private fun VisualizerColorGlowSection(
                 Text(if (state.params.edgeDynamic) "Dynamic Edge: ON" else "Dynamic Edge: OFF", fontSize = 11.sp)
             }
         }
-        if (state.params.visualizerStyle == 5 || state.params.visualizerStyle == 6) {
+        if (state.params.visualizerStyle in 5..8) {
             OutlinedButton(onClick = {
                 state.updateParams(state.params.copy(colorTracking = !state.params.colorTracking))
             }) {
-                Text(if (state.params.colorTracking) "Palette: Custom Tint" else "Palette: Iridescent", fontSize = 11.sp)
+                val label = if (state.params.visualizerStyle >= 7) {
+                    if (state.params.colorTracking) "Palette: Iridescent" else "Palette: Duo-Tone"
+                } else {
+                    if (state.params.colorTracking) "Palette: Custom Tint" else "Palette: Iridescent"
+                }
+                Text(label, fontSize = 11.sp)
             }
         }
         if (hasSphere) {

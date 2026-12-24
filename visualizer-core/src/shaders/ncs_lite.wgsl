@@ -371,10 +371,18 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         rgb += edge_col * edge_strength;
     }
 
+    let mapped_rgb = soft_highlight(rgb);
+    let transparent_bg = (u.flags.w & 32u) != 0u;
+    if (transparent_bg) {
+        let out_a = clamp(max(mapped_rgb.r, max(mapped_rgb.g, mapped_rgb.b)) * 1.15, 0.0, 1.0);
+        let premul = min(mapped_rgb, vec3<f32>(out_a));
+        return vec4<f32>(premul, out_a);
+    }
+
     var bg = vec3<f32>(0.0028, 0.0042, 0.010);
     if (is_google) {
         let wash = google_rainbow(in.uv.x * 0.45 + in.uv.y * 0.25 + u.time * 0.06);
         bg += wash * (0.006 + u.audio_misc.z * 0.008);
     }
-    return vec4<f32>(bg + soft_highlight(rgb), 1.0);
+    return vec4<f32>(bg + mapped_rgb, 1.0);
 }

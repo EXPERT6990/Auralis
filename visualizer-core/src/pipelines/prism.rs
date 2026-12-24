@@ -69,7 +69,8 @@ impl PrismUniforms {
                 params.visualizer_style,
                 params.color_theme.min(1),
                 if params.color_tracking { 1 } else { 0 },
-                if params.edge_dynamic { 1 } else { 0 },
+                (if params.edge_dynamic { 1 } else { 0 })
+                    | (if params.transparent_background { 2 } else { 0 }),
             ],
             spectrum: audio.spectrum,
         }

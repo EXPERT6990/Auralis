@@ -111,7 +111,9 @@ fun main() = application {
     LaunchedEffect(embeddedVisualizer) {
         val viz = embeddedVisualizer ?: return@LaunchedEffect
         while (isActive) {
-            val gpuPaused = (currentDisplayMode == DisplayMode.LYRICS_ONLY || currentBackgroundMode != BackgroundMode.SHADER) && !overlayEnabled
+            val shouldRenderViz = currentDisplayMode != DisplayMode.LYRICS_ONLY &&
+                (currentBackgroundMode == BackgroundMode.SHADER || currentParams.transparentBackground)
+            val gpuPaused = !shouldRenderViz && !overlayEnabled
             // Pause GPU rendering in Lyrics Only or non-shader background modes (unless overlay needs live energy).
             if (gpuPaused) {
                 delay(120L)
@@ -298,9 +300,12 @@ fun main() = application {
             mediaBridge = mediaBridge,
             lyricsCacheStore = lyricsCacheStore,
             nativeStatus = if (embeddedVisualizer != null) {
+                val renderActive = currentDisplayMode != DisplayMode.LYRICS_ONLY &&
+                    (currentBackgroundMode == BackgroundMode.SHADER || currentParams.transparentBackground)
                 when {
-                    currentDisplayMode == DisplayMode.LYRICS_ONLY && !overlayEnabled -> "GPU paused (Lyrics Only)"
-                    currentBackgroundMode != BackgroundMode.SHADER && !overlayEnabled -> "GPU paused (${currentBackgroundMode.label})"
+                    !renderActive && !overlayEnabled && currentDisplayMode == DisplayMode.LYRICS_ONLY -> "GPU paused (Lyrics Only)"
+                    !renderActive && !overlayEnabled -> "GPU paused (${currentBackgroundMode.label})"
+                    currentBackgroundMode != BackgroundMode.SHADER && currentParams.transparentBackground -> "Embedded wgpu active (Transparent)"
                     else -> "Embedded wgpu core active"
                 }
             } else {

@@ -2,9 +2,10 @@ package dev.auralis.android.aod
 
 import android.os.Build
 import android.os.Bundle
+import android.graphics.SurfaceTexture
 import android.view.KeyEvent
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.view.Surface
+import android.view.TextureView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -33,7 +34,8 @@ import dev.auralis.ui.DisplayMode
  */
 class CustomAodActivity : ComponentActivity() {
     private var nativeHandle: Long = 0L
-    private var activeSurfaceView: SurfaceView? = null
+    private var activeTextureView: TextureView? = null
+    private var activeSurface: Surface? = null
     private var latestParams: NcsParams = NcsParams.fluidEdge()
     private var latestDisplayMode: DisplayMode = DisplayMode.LYRICS_AND_VISUALIZER
     private var latestBackgroundMode: BackgroundMode = BackgroundMode.SHADER
@@ -116,35 +118,42 @@ class CustomAodActivity : ComponentActivity() {
                     AndroidView(
                         modifier = modifier,
                         factory = { ctx ->
-                            SurfaceView(ctx).apply {
-                                activeSurfaceView = this
-                                holder.addCallback(object : SurfaceHolder.Callback {
-                                    override fun surfaceCreated(holder: SurfaceHolder) {
-                                        activeSurfaceView = this@apply
-                                        startNativeSurface(this@apply, holder)
+                            TextureView(ctx).apply {
+                                isOpaque = false
+                                activeTextureView = this
+                                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                    override fun onSurfaceTextureAvailable(
+                                        surfaceTexture: SurfaceTexture,
+                                        width: Int,
+                                        height: Int,
+                                    ) {
+                                        activeTextureView = this@apply
+                                        startNativeSurface(surfaceTexture, width, height)
                                     }
 
-                                    override fun surfaceChanged(
-                                        holder: SurfaceHolder,
-                                        format: Int,
+                                    override fun onSurfaceTextureSizeChanged(
+                                        surfaceTexture: SurfaceTexture,
                                         width: Int,
                                         height: Int,
                                     ) {
                                         if (nativeHandle == 0L && shouldRenderGpu()) {
-                                            activeSurfaceView = this@apply
-                                            startNativeSurface(this@apply, holder)
+                                            activeTextureView = this@apply
+                                            startNativeSurface(surfaceTexture, width, height)
                                         } else {
                                             NativeVisualizerBridge.resizeSurface(nativeHandle, width, height)
                                         }
                                     }
 
-                                    override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                        if (activeSurfaceView === this@apply) {
-                                            activeSurfaceView = null
+                                    override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
+                                        if (activeTextureView === this@apply) {
+                                            activeTextureView = null
                                             stopNativeSurface()
                                         }
+                                        return true
                                     }
-                                })
+
+                                    override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+                                }
                             }
                         },
                     )
@@ -169,20 +178,29 @@ class CustomAodActivity : ComponentActivity() {
     }
 
     private fun shouldRenderGpu(): Boolean =
-        latestDisplayMode != DisplayMode.LYRICS_ONLY && latestBackgroundMode == BackgroundMode.SHADER
+        latestDisplayMode != DisplayMode.LYRICS_ONLY &&
+            (latestBackgroundMode == BackgroundMode.SHADER || latestParams.transparentBackground)
 
-    private fun startNativeSurface(view: SurfaceView, holder: SurfaceHolder) {
-        if (!shouldRenderGpu() || !holder.surface.isValid) return
+    private fun startNativeSurface(surfaceTexture: SurfaceTexture, width: Int, height: Int) {
+        if (!shouldRenderGpu()) return
         stopNativeSurface()
+        val surface = Surface(surfaceTexture)
+        if (!surface.isValid) {
+            surface.release()
+            return
+        }
         val handle = NativeVisualizerBridge.startSurface(
-            holder.surface,
-            view.width.coerceAtLeast(1),
-            view.height.coerceAtLeast(1),
+            surface,
+            width.coerceAtLeast(2),
+            height.coerceAtLeast(2),
         )
-        nativeHandle = handle
         if (handle != 0L) {
+            activeSurface = surface
+            nativeHandle = handle
             NativeVisualizerBridge.updateParams(handle, latestParams)
             NativeVisualizerBridge.setPlaying(handle, latestIsPlaying)
+        } else {
+            surface.release()
         }
     }
 
@@ -192,6 +210,9 @@ class CustomAodActivity : ComponentActivity() {
         if (handle != 0L) {
             NativeVisualizerBridge.stopSurface(handle)
         }
+        val surface = activeSurface
+        activeSurface = null
+        surface?.release()
     }
 
     private fun enableImmersiveFullscreen() {

@@ -18,6 +18,7 @@ class VisualizerParamsTest {
         assertTrue(encoded.contains("\"visualizer_style\""), "missing visualizer_style")
         assertTrue(encoded.contains("\"max_fps\""), "missing max_fps")
         assertTrue(encoded.contains("\"color_theme\""), "missing color_theme")
+        assertTrue(encoded.contains("\"transparent_background\""), "missing transparent_background")
         assertTrue(encoded.contains("\"form_scale\""), "missing form_scale")
         assertTrue(encoded.contains("\"grid_z_layers\""), "missing grid_z_layers")
         assertTrue(encoded.contains("\"glow_passes\""), "missing glow_passes")
@@ -76,9 +77,10 @@ class VisualizerParamsTest {
         assertEquals(30.0f, PresetId.WAYVES_SHELL.toParams().rotationAngles[1])
 
         val highStyle = NcsParams.lowEndNcs().copy(visualizerStyle = 99).sanitized()
-        assertEquals(6, highStyle.visualizerStyle)
+        assertEquals(8, highStyle.visualizerStyle)
         assertEquals(3, PresetId.LOW_END_NCS.toParams().visualizerStyle)
         assertEquals(5, PresetId.PRISM_RING.toParams().visualizerStyle)
+        assertEquals(7, PresetId.FLUID_SIM.toParams().visualizerStyle)
         assertEquals(
             "\"low_end_ncs\"",
             Json.encodeToString(PresetId.LOW_END_NCS),
@@ -86,6 +88,10 @@ class VisualizerParamsTest {
         assertEquals(
             "\"prism_ring\"",
             Json.encodeToString(PresetId.PRISM_RING),
+        )
+        assertEquals(
+            "\"fluid_sim\"",
+            Json.encodeToString(PresetId.FLUID_SIM),
         )
     }
 }

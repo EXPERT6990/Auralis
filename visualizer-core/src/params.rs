@@ -29,6 +29,8 @@ pub enum PresetId {
     LowEndNcs,
     /// Iridescent holographic orbital ring with sweeping plasma arcs & sparkles (`prism_ring.wgsl`).
     PrismRing,
+    /// Music-reactive Eulerian Navier-Stokes fluid simulation (`fluid.wgsl`).
+    FluidSim,
 }
 
 impl PresetId {
@@ -45,6 +47,7 @@ impl PresetId {
             Self::UltraSphere => "Ultra Sphere",
             Self::LowEndNcs => "NCS Lite",
             Self::PrismRing => "Prism Ring",
+            Self::FluidSim => "Fluid Sim",
         }
     }
 
@@ -61,6 +64,7 @@ impl PresetId {
             Self::UltraSphere => NcsParams::ultra_sphere(),
             Self::LowEndNcs => NcsParams::low_end_ncs(),
             Self::PrismRing => NcsParams::prism_ring(),
+            Self::FluidSim => NcsParams::fluid_sim(),
         }
     }
 }
@@ -325,6 +329,10 @@ pub struct NcsParams {
     /// When true, Fluid Edge smoothly rotates an asymmetric n-band FFT wave around the perimeter.
     #[serde(default = "default_edge_dynamic")]
     pub edge_dynamic: bool,
+    /// When true, shaders skip the opaque background fill and emit premultiplied alpha for compositing
+    /// directly over custom Image / GIF, Dynamic Shader, or Solid Color backgrounds.
+    #[serde(default)]
+    pub transparent_background: bool,
 }
 
 fn default_edge_dynamic() -> bool {
@@ -440,6 +448,7 @@ impl NcsParams {
             visualizer_style: 2,
             color_theme: 0,
             edge_dynamic: true,
+            transparent_background: false,
         }
     }
 
@@ -463,9 +472,9 @@ impl NcsParams {
             sphere_scale: [1.0, 1.0, 1.0],
             outer_clamp_enabled: true,
 
-            // GLava sRGB (0.0118, 0.1412, 0.3412) lifted for crisp linear cobalt match to NCS_GLAVA.png.
-            color: [0.0020, 0.16, 0.95],
-            opacity: 0.10,
+            // GLava sRGB (0.0118, 0.1412, 0.3412) lifted for crisp linear cobalt/cyan match to NCS_GLAVA.png.
+            color: [0.0020, 0.22, 0.96],
+            opacity: 0.065,
             opacity_multiplier: 1.0,
             color_intensity_add_strength: 0.22,
             color_blend_subtract: true,
@@ -475,10 +484,10 @@ impl NcsParams {
 
             glow_size_ratio: 0.028,
             glow_size_y_ratio: 0.0,
-            glow_intensity: 0.85,
+            glow_intensity: 0.68,
             glow_directions: 16.0,
             glow_quality: 6.0,
-            glow_color: [0.0015, 0.10, 0.78],
+            glow_color: [0.0015, 0.14, 0.88],
             glow_blend_mode: 0,
             glow_brightness_offset: 0.5,
             glow_light_strength: 0.92,
@@ -492,7 +501,7 @@ impl NcsParams {
 
             radius_audio_multiplier: 0.20,
             fractal_audio_mixing: 0.50,
-            fractal_audio_multiplier: 5.5,
+            fractal_audio_multiplier: 8.5,
             audio_exponent: 1.05,
             audio_sample_points: default_sample_points(),
             audio_sample_diffs: default_sample_diffs(),
@@ -530,6 +539,7 @@ impl NcsParams {
             visualizer_style: 0,
             color_theme: 0,
             edge_dynamic: true,
+            transparent_background: false,
         }
     }
 
@@ -621,6 +631,7 @@ impl NcsParams {
             visualizer_style: 0,
             color_theme: 0,
             edge_dynamic: true,
+            transparent_background: false,
         }
     }
 
@@ -713,6 +724,7 @@ impl NcsParams {
             visualizer_style: 0,
             color_theme: 0,
             edge_dynamic: true,
+            transparent_background: false,
         }
     }
 
@@ -803,6 +815,7 @@ impl NcsParams {
             visualizer_style: 0,
             color_theme: 0,
             edge_dynamic: true,
+            transparent_background: false,
         }
     }
 
@@ -942,6 +955,27 @@ impl NcsParams {
         p
     }
 
+    /// Music-reactive Eulerian Navier-Stokes fluid simulation preset (`shaders/fluid.wgsl`).
+    pub fn fluid_sim() -> Self {
+        let mut p = Self::fluid_edge();
+        p.color = [0.025, 0.64, 1.0];
+        p.glow_color = [0.78, 0.065, 0.94];
+        p.opacity = 0.42;
+        p.glow_intensity = 1.05;
+        p.glow_size_ratio = 0.030;
+        p.glow_mix_alpha = 1.0;
+        p.sphere_feather = 0.55;
+        p.noise_multiplier = 1.25;
+        p.fractal_audio_multiplier = 3.2;
+        p.flow = [0.0, 0.18, 0.0, 0.24];
+        p.color_tracking = true; // true = iridescent harmonic cycling across emitters
+        p.edge_dynamic = true;
+        p.transparent_background = false;
+        p.max_fps = 60;
+        p.visualizer_style = 7;
+        p
+    }
+
     /// Returns clamped particle grid side length (e.g. N x N particles).
     pub fn grid_side(&self, width: u32, height: u32) -> u32 {
         let min_dim = width.min(height).max(96) as f32;
@@ -1006,7 +1040,8 @@ impl NcsParams {
             | (if self.color_blend_subtract { 2u32 } else { 0u32 })
             | (if self.glow_on_top { 4u32 } else { 0u32 })
             | (if self.glow_mode != 0 { 8u32 } else { 0u32 })
-            | (if self.edge_dynamic { 16u32 } else { 0u32 });
+            | (if self.edge_dynamic { 16u32 } else { 0u32 })
+            | (if self.transparent_background { 32u32 } else { 0u32 });
 
         NcsUniforms {
             resolution: [width as f32, height as f32],
@@ -1123,7 +1158,7 @@ impl NcsParams {
             ],
             flags: [
                 if self.color_tracking { 1 } else { 0 },
-                self.visualizer_style.min(6),
+                self.visualizer_style.min(8),
                 self.color_theme.min(1),
                 packed_flags,
             ],
@@ -1202,8 +1237,8 @@ pub fn compute_glava_fractal_audio_ex(
     };
     let m = mixing.clamp(0.0, 1.0);
     let sorted_mix = term_a + (term_b - term_a) * m;
-    let mean = bands.iter().sum::<f32>() / 8.0;
-    (sorted_mix * 0.72 + mean * 0.36).clamp(0.0, 1.8)
+    // Match exact GLava / WayVes setAudio() dynamic contrast without flattening via mean offset.
+    sorted_mix.clamp(0.0, 1.8)
 }
 
 /// Backward-compatible wrapper using default GLava/WayVes 9-point sampling.
@@ -1288,6 +1323,7 @@ mod tests {
             PresetId::UltraSphere,
             PresetId::LowEndNcs,
             PresetId::PrismRing,
+            PresetId::FluidSim,
         ] {
             let params = preset.to_params();
             let json = serde_json::to_string(&params).expect("serialize preset");
@@ -1301,6 +1337,7 @@ mod tests {
             assert_eq!(params.audio_sample_points, decoded.audio_sample_points);
         }
         assert_eq!(PresetId::LowEndNcs.to_params().visualizer_style, 3);
+        assert_eq!(PresetId::FluidSim.to_params().visualizer_style, 7);
         assert_eq!(PresetId::WayvesMic.to_params().grid_type, 1);
         assert_eq!(PresetId::WayvesMic.to_params().grid_z_layers, 3);
         assert_eq!(PresetId::WayvesShell.to_params().rotation_angles[1], 30.0);
@@ -1354,6 +1391,7 @@ mod tests {
         assert_eq!(p.audio_average_frames, 5);
         assert_eq!(p.max_fps, 60);
         assert_eq!(p.color_theme, 0);
+        assert!(!p.transparent_background);
     }
 
     #[test]
@@ -1366,8 +1404,9 @@ mod tests {
         loud[50] = 0.95;
         loud[56] = 0.90;
         let val = compute_glava_fractal_audio(&loud, 0.5);
+        // Flat uniform spectrum cancels out cleanly in GLava/WayVes sorting network.
         assert!(
-            quiet_val > 0.0 && val > quiet_val && val <= 1.8,
+            quiet_val <= 0.01 && val > 0.10 && val <= 1.8,
             "unexpected fractal audio: quiet={quiet_val}, loud={val}"
         );
         assert_eq!(compute_glava_fractal_audio(&[], 0.5), 0.0);
@@ -1381,12 +1420,14 @@ mod tests {
         p.color_blend_subtract = false;
         p.glow_on_top = true;
         p.glow_mode = 1;
+        p.transparent_background = true;
         p.visualizer_style = 99;
         let u = p.to_uniforms(640, 360, 0.0, 0.0, 0.0, 0.0, 0.0);
-        assert_eq!(u.flags[1], 6);
+        assert_eq!(u.flags[1], 8);
         assert_eq!(u.flags[2], 1);
-        assert_eq!(u.flags[3], 1 | 4 | 8 | 16);
+        assert_eq!(u.flags[3], 1 | 4 | 8 | 16 | 32);
         p.edge_dynamic = false;
+        p.transparent_background = false;
         let u2 = p.to_uniforms(640, 360, 0.0, 0.0, 0.0, 0.0, 0.0);
         assert_eq!(u2.flags[3], 1 | 4 | 8);
     }

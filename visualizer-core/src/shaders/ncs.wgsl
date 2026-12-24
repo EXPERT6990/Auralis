@@ -369,8 +369,8 @@ fn cs_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     let track_colors = u.flags.x != 0u;
     let is_google = u.flags.z == 1u;
 
-    // Slight resolution normalization so dot appearance stays consistent from 380px to 1440px.
-    let res_scale = clamp(half_min / 240.0, 0.72, 2.2);
+    // Keep dot pinpoints crisp across desktop (1080p+) and mobile screens like GLava/WayVes.
+    let res_scale = clamp(half_min / 380.0, 0.78, 1.38);
     let p_feather = max(0.0, u.particle_cfg.y);
 
     for (var zl = 0u; zl < z_layers; zl = zl + 1u) {
@@ -431,9 +431,9 @@ fn cs_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             } else if (outer_clamp && dist > base_radius) {
                 let n_vec = vec_from_c / dist;
                 let overshoot = dist - base_radius;
-                // Soft asymptotic cap keeps heavy bass folds hugging the sphere rim (<~5% max)
-                // instead of flying across the viewport.
-                let soft_over = (overshoot * 0.032) / (1.0 + overshoot * 0.65);
+                // Soft asymptotic cap keeps heavy bass waves hugging the sphere rim (~10% max)
+                // with natural breathing instead of blasting across the viewport.
+                let soft_over = (overshoot * 0.085) / (1.0 + overshoot * 0.85);
                 p = sphere_ctr + n_vec * (base_radius + soft_over);
             }
         }
@@ -452,7 +452,7 @@ fn cs_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (raw_size <= 0.001) {
             continue;
         }
-        let px_radius = max(0.5, raw_size * 0.56 * res_scale);
+        let px_radius = max(0.5, raw_size * 0.50 * res_scale);
         let r_ceil = i32(ceil(px_radius));
         let base_x = i32(floor(projected.x));
         let base_y = i32(floor(projected.y));
@@ -547,7 +547,7 @@ fn fs_resolve(in: VsOut) -> @location(0) vec4<f32> {
     }
 
     let p_size = max(1.0, u.particle_cfg.x);
-    let actual_depth = (f32(depth_u) / DEPTH_SCALE) / (p_size * 0.55);
+    let actual_depth = (f32(depth_u) / DEPTH_SCALE) / max(1.0, p_size * 0.78);
     let is_google = u.flags.z == 1u;
     let track_colors = u.flags.x != 0u;
 
@@ -573,9 +573,9 @@ fn fs_resolve(in: VsOut) -> @location(0) vec4<f32> {
     let subtract_mode = (u.flags.w & 2u) != 0u;
     let alpha_curve = 1.0 - pow(1.0 - base_alpha, actual_depth);
     let raw_pow = pow(max(actual_depth, 0.0001), add_s);
-    // GLava subtracts add_s; WayVes uses raw pow(depth, add_s).
-    let overlap = select(raw_pow, max(0.06, raw_pow - add_s), subtract_mode);
-    let energy = clamp(overlap * alpha_curve * 1.45, 0.0, 4.0);
+    // GLava subtracts add_s (allowing delicate single pinpoints to stay faint); WayVes uses raw pow.
+    let overlap = select(raw_pow, max(0.006, raw_pow - add_s), subtract_mode);
+    let energy = clamp(overlap * alpha_curve * 1.12, 0.0, 4.0);
 
     return vec4<f32>(base_rgb * energy, clamp(alpha_curve, 0.0, 1.0));
 }
@@ -649,7 +649,7 @@ fn fs_glow(in: VsOut) -> @location(0) vec4<f32> {
         // WayVes shaders/utils/post-processing/glow/fragment/1.frag
         // blend_mode: 0 = Additive (above + below), 1 = Overlay (above + (1 - above.a) * below)
         let final_g = mix(avg, vec4<f32>(g_col_base, 1.0), color_inf);
-        let g_rgba = vec4<f32>(final_g.rgb * final_g.a, final_g.a) * glow_int * length(avg.rgb) * 1.6;
+        let g_rgba = vec4<f32>(final_g.rgb * final_g.a, final_g.a) * glow_int * length(avg) * 1.25;
         let above = select(prev_color, g_rgba, glow_on_top);
         let below = select(g_rgba, prev_color, glow_on_top);
         out_col = above + (1.0 - blend_mode * clamp(above.a, 0.0, 1.0)) * below;
@@ -662,7 +662,7 @@ fn fs_glow(in: VsOut) -> @location(0) vec4<f32> {
         // GLava ncs/3.frag: glowColor * glowIntensity * avg.w, unified with WayVes blend_mode & glow_on_top.
         // blend_mode: 0 = Additive, 1 = Overlay (alpha-over).
         let tinted_g = mix(avg.rgb, g_col_base, color_inf);
-        let g_rgb = tinted_g * glow_int * avg.a * 1.25;
+        let g_rgb = tinted_g * glow_int * avg.a * 1.15;
         let g_a = clamp(avg.a * glow_int, 0.0, 1.0);
         let g_rgba = vec4<f32>(g_rgb, g_a);
         let above = select(prev_color, g_rgba, glow_on_top);
@@ -672,7 +672,7 @@ fn fs_glow(in: VsOut) -> @location(0) vec4<f32> {
         if (l > 0.0005 && (b_off > 0.001 || light_str > 0.001)) {
             let power = clamp(b_off, 0.0, 1.5);
             let dist = clamp(light_str, 0.0, 2.0);
-            rgb *= glow_light_val(l, power, dist) * 0.65;
+            rgb *= glow_light_val(l, power, dist) * 0.88;
         }
         let a = mix(avg.a, prev_color.a, 0.5);
         out_col = vec4<f32>(rgb, clamp(mix(prev_color.a, a, mix_alpha), 0.0, 1.0));
@@ -732,10 +732,18 @@ fn fs_glow(in: VsOut) -> @location(0) vec4<f32> {
         final_rgb += edge_col * edge_strength;
     }
 
+    let mapped_rgb = soft_highlight(final_rgb);
+    let transparent_bg = (u.flags.w & 32u) != 0u;
+    if (transparent_bg) {
+        let out_a = clamp(max(mapped_rgb.r, max(mapped_rgb.g, mapped_rgb.b)) * 1.15, 0.0, 1.0);
+        let premul = min(mapped_rgb, vec3<f32>(out_a));
+        return vec4<f32>(premul, out_a);
+    }
+
     var bg = vec3<f32>(0.0028, 0.0042, 0.010);
     if (is_google) {
         let wash = google_rainbow(uv.x * 0.45 + uv.y * 0.25 + u.time * 0.06);
         bg += wash * (0.006 + u.audio_misc.z * 0.008);
     }
-    return vec4<f32>(bg + soft_highlight(final_rgb), 1.0);
+    return vec4<f32>(bg + mapped_rgb, 1.0);
 }

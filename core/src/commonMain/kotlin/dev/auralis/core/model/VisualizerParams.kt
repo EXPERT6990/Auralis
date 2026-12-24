@@ -36,7 +36,10 @@ enum class PresetId(val displayName: String) {
     LOW_END_NCS("NCS Lite"),
 
     @SerialName("prism_ring")
-    PRISM_RING("Prism Ring");
+    PRISM_RING("Prism Ring"),
+
+    @SerialName("fluid_sim")
+    FLUID_SIM("Fluid Sim");
 
     fun toParams(): NcsParams = when (this) {
         FLUID_EDGE -> NcsParams.fluidEdge()
@@ -50,6 +53,7 @@ enum class PresetId(val displayName: String) {
         ULTRA_SPHERE -> NcsParams.ultraSphere()
         LOW_END_NCS -> NcsParams.lowEndNcs()
         PRISM_RING -> NcsParams.prismRing()
+        FLUID_SIM -> NcsParams.fluidSim()
     }
 }
 
@@ -162,13 +166,17 @@ data class NcsParams(
     @SerialName("max_fps") val maxFps: Int = 60,
     /**
      * 0 = NCS Sphere, 1 = Fluid Edge, 2 = Sphere + Fluid Edge,
-     * 3 = NCS Lite (low-end single-pass), 4 = NCS Lite + Fluid Edge.
+     * 3 = NCS Lite (low-end single-pass), 4 = NCS Lite + Fluid Edge,
+     * 5 = Prism Ring, 6 = Prism + Fluid Edge,
+     * 7 = Fluid Sim (Navier-Stokes), 8 = Fluid Sim + Fluid Edge.
      */
     @SerialName("visualizer_style") val visualizerStyle: Int = 2,
     /** 0 = Custom / Default, 1 = Google Theme (dynamic rainbow palette). */
     @SerialName("color_theme") val colorTheme: Int = 0,
     /** When true, Fluid Edge smoothly rotates an asymmetric n-band FFT wave around the perimeter. */
     @SerialName("edge_dynamic") val edgeDynamic: Boolean = true,
+    /** When true, shaders output premultiplied alpha so custom backgrounds show directly underneath. */
+    @SerialName("transparent_background") val transparentBackground: Boolean = false,
 ) {
     /**
      * Normalizes imported or untrusted presets so fixed-size Rust arrays
@@ -259,9 +267,10 @@ data class NcsParams(
             displace = cleanList(displace, d.displace, -2.0f, 2.0f),
             flow = cleanList(flow, d.flow, -3.0f, 3.0f),
             maxFps = if (maxFps <= 0) 0 else maxFps.coerceIn(15, 240),
-            visualizerStyle = visualizerStyle.coerceIn(0, 6),
+            visualizerStyle = visualizerStyle.coerceIn(0, 8),
             colorTheme = colorTheme.coerceIn(0, 1),
             edgeDynamic = edgeDynamic,
+            transparentBackground = transparentBackground,
         )
     }
 
@@ -279,24 +288,24 @@ data class NcsParams(
             sphereFeather = 0.45f,
             rotationSpeed = 0.0f,
             outerClampEnabled = true,
-            color = listOf(0.0020f, 0.16f, 0.95f),
-            opacity = 0.10f,
+            color = listOf(0.0020f, 0.22f, 0.96f),
+            opacity = 0.065f,
             colorIntensityAddStrength = 0.22f,
             colorBlendSubtract = true,
             antiAlias = 5.0f,
             particleFeather = 1.0f,
             glowSizeRatio = 0.028f,
-            glowIntensity = 0.85f,
+            glowIntensity = 0.68f,
             glowDirections = 16.0f,
             glowQuality = 6.0f,
-            glowColor = listOf(0.0015f, 0.10f, 0.78f),
+            glowColor = listOf(0.0015f, 0.14f, 0.88f),
             glowBlendMode = 0,
             glowBrightnessOffset = 0.5f,
             glowLightStrength = 0.92f,
             glowMode = 0,
             radiusAudioMultiplier = 0.20f,
             fractalAudioMixing = 0.50f,
-            fractalAudioMultiplier = 5.5f,
+            fractalAudioMultiplier = 8.5f,
             audioExponent = 1.05f,
             octaveMultiplier = 0.25f,
             octaveScale = 1.0f,
@@ -545,6 +554,24 @@ data class NcsParams(
             edgeDynamic = true,
             maxFps = 60,
             visualizerStyle = 5,
+        )
+
+        fun fluidSim(): NcsParams = fluidEdge().copy(
+            color = listOf(0.025f, 0.64f, 1.0f),
+            glowColor = listOf(0.78f, 0.065f, 0.94f),
+            opacity = 0.42f,
+            glowIntensity = 1.05f,
+            glowSizeRatio = 0.030f,
+            glowMixAlpha = 1.0f,
+            sphereFeather = 0.55f,
+            noiseMultiplier = 1.25f,
+            fractalAudioMultiplier = 3.2f,
+            flow = listOf(0.0f, 0.18f, 0.0f, 0.24f),
+            colorTracking = true,
+            edgeDynamic = true,
+            transparentBackground = false,
+            maxFps = 60,
+            visualizerStyle = 7,
         )
     }
 }

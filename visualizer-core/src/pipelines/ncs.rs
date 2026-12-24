@@ -231,7 +231,7 @@ impl FullAtomicResources {
             &shader,
             "fs_glow",
             target_format,
-            true,
+            false,
             "ncs_glow_final_pipeline",
         );
 
@@ -337,7 +337,7 @@ impl FullAtomicResources {
                 &shader,
                 "fs_glow",
                 format,
-                true,
+                false,
                 "ncs_glow_final_pipeline",
             );
         }
@@ -680,11 +680,7 @@ impl VisualizerPipeline for NcsPipeline {
                             view: dst_view,
                             resolve_target: None,
                             ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(if is_final {
-                                    wgpu::Color::BLACK
-                                } else {
-                                    wgpu::Color::TRANSPARENT
-                                }),
+                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                                 store: wgpu::StoreOp::Store,
                             },
                             depth_slice: None,

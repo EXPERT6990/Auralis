@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use crate::audio::{AudioFrame, AudioProcessor};
+use crate::audio::{AudioFrame, AudioProcessor, demo_audio_frame};
 use crate::audio_capture::LoopbackCapture;
 use crate::params::NcsParams;
 use crate::pipeline::VisualizerPipeline;
@@ -27,7 +27,9 @@ pub struct OffscreenRenderer {
     processor: AudioProcessor,
     capture: Option<LoopbackCapture>,
     is_playing: bool,
+    use_demo_audio: bool,
     last_energy: f32,
+    sim_time: f32,
     start: Instant,
 }
 
@@ -89,7 +91,9 @@ impl OffscreenRenderer {
             processor: AudioProcessor::default(),
             capture,
             is_playing: false,
+            use_demo_audio: false,
             last_energy: 0.0,
+            sim_time: 0.0,
             start: Instant::now(),
         })
     }
@@ -118,6 +122,14 @@ impl OffscreenRenderer {
         self.is_playing = playing;
     }
 
+    pub fn set_demo_audio(&mut self, enabled: bool) {
+        self.use_demo_audio = enabled;
+    }
+
+    pub fn advance_sim_time(&mut self, dt: f32) {
+        self.sim_time += dt.max(0.0);
+    }
+
     pub fn has_live_audio(&self) -> bool {
         self.capture.is_some()
     }
@@ -133,9 +145,16 @@ impl OffscreenRenderer {
             return Err("Output RGBA buffer too small".to_string());
         }
 
-        let t = self.start.elapsed().as_secs_f32();
+        let t = if self.use_demo_audio {
+            self.sim_time += 1.0 / 60.0;
+            self.sim_time
+        } else {
+            self.start.elapsed().as_secs_f32()
+        };
         self.processor.configure(self.params.audio_dsp_config());
-        let raw_audio = if self.is_playing {
+        let raw_audio = if self.use_demo_audio {
+            demo_audio_frame(t)
+        } else if self.is_playing {
             self.capture
                 .as_ref()
                 .map(|c| c.latest_frame())

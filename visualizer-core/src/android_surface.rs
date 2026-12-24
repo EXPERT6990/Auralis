@@ -165,6 +165,7 @@ fn try_init_backend(
         wgpu::Device,
         wgpu::Queue,
         wgpu::SurfaceConfiguration,
+        Vec<wgpu::CompositeAlphaMode>,
         VisualizerRouter,
     ),
     String,
@@ -233,14 +234,20 @@ fn try_init_backend(
         caps.present_modes[0]
     };
 
+    let preferred_alpha = if initial_params.transparent_background {
+        pick_transparent_alpha(&caps.alpha_modes)
+    } else {
+        caps.alpha_modes[0]
+    };
+
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format,
         color_space: wgpu::SurfaceColorSpace::default(),
-        width,
-        height,
+        width: width.max(2),
+        height: height.max(2),
         present_mode,
-        alpha_mode: caps.alpha_modes[0],
+        alpha_mode: preferred_alpha,
         view_formats: vec![],
         desired_maximum_frame_latency: 2,
     };
@@ -248,13 +255,27 @@ fn try_init_backend(
 
     let pipeline = VisualizerRouter::new_with_capability(
         &device,
-        width,
-        height,
+        config.width,
+        config.height,
         format,
         &initial_params,
         full_atomic_supported,
     );
-    Ok((instance, surface, device, queue, config, pipeline))
+    Ok((instance, surface, device, queue, config, caps.alpha_modes, pipeline))
+}
+
+fn pick_transparent_alpha(modes: &[wgpu::CompositeAlphaMode]) -> wgpu::CompositeAlphaMode {
+    for desired in [
+        wgpu::CompositeAlphaMode::PreMultiplied,
+        wgpu::CompositeAlphaMode::PostMultiplied,
+        wgpu::CompositeAlphaMode::Inherit,
+        wgpu::CompositeAlphaMode::Auto,
+    ] {
+        if modes.contains(&desired) {
+            return desired;
+        }
+    }
+    modes[0]
 }
 
 fn render_loop(raw_window_ptr: *mut c_void, running: Arc<AtomicBool>, state: Arc<Mutex<SharedState>>) {
@@ -267,7 +288,7 @@ fn render_loop(raw_window_ptr: *mut c_void, running: Arc<AtomicBool>, state: Arc
         });
 
     match init_result {
-        Ok((backend_status, (_instance, surface, device, queue, mut config, mut pipeline))) => {
+        Ok((backend_status, (_instance, surface, device, queue, mut config, alpha_modes, mut pipeline))) => {
             let full_status = if pipeline.is_lite_fallback() {
                 format!("{backend_status} (Lite fallback)")
             } else {
@@ -319,13 +340,26 @@ fn render_loop(raw_window_ptr: *mut c_void, running: Arc<AtomicBool>, state: Arc
                     direct_audio
                 };
 
+                let mut needs_reconfigure = false;
                 if let Some((w, h)) = resize_to {
-                    if w > 0 && h > 0 {
+                    if w >= 2 && h >= 2 && (w != config.width || h != config.height) {
                         config.width = w;
                         config.height = h;
-                        surface.configure(&device, &config);
+                        needs_reconfigure = true;
                         pipeline.resize(&device, w, h, config.format);
                     }
+                }
+                let desired_alpha = if params.transparent_background {
+                    pick_transparent_alpha(&alpha_modes)
+                } else {
+                    alpha_modes[0]
+                };
+                if desired_alpha != config.alpha_mode {
+                    config.alpha_mode = desired_alpha;
+                    needs_reconfigure = true;
+                }
+                if needs_reconfigure {
+                    surface.configure(&device, &config);
                 }
 
                 processor.configure(params.audio_dsp_config());
