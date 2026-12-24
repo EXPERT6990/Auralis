@@ -27,6 +27,8 @@ pub enum PresetId {
     UltraSphere,
     /// Ultra-low-cost single-pass NCS-style sphere for low-end/mobile devices.
     LowEndNcs,
+    /// Iridescent holographic orbital ring with sweeping plasma arcs & sparkles (`prism_ring.wgsl`).
+    PrismRing,
 }
 
 impl PresetId {
@@ -42,6 +44,7 @@ impl PresetId {
             Self::AndroidStyle => "Android Neon",
             Self::UltraSphere => "Ultra Sphere",
             Self::LowEndNcs => "NCS Lite",
+            Self::PrismRing => "Prism Ring",
         }
     }
 
@@ -57,6 +60,7 @@ impl PresetId {
             Self::AndroidStyle => NcsParams::android_style(),
             Self::UltraSphere => NcsParams::ultra_sphere(),
             Self::LowEndNcs => NcsParams::low_end_ncs(),
+            Self::PrismRing => NcsParams::prism_ring(),
         }
     }
 }
@@ -457,7 +461,7 @@ impl NcsParams {
             sphere_strength: 1.0,
             sphere_center: [0.0, 0.0, 0.0],
             sphere_scale: [1.0, 1.0, 1.0],
-            outer_clamp_enabled: false,
+            outer_clamp_enabled: true,
 
             // GLava sRGB (0.0118, 0.1412, 0.3412) lifted for crisp linear cobalt match to NCS_GLAVA.png.
             color: [0.0020, 0.16, 0.95],
@@ -547,7 +551,7 @@ impl NcsParams {
             sphere_strength: 1.0,
             sphere_center: [0.0, 0.0, 0.0],
             sphere_scale: [1.0, 1.0, 1.0],
-            outer_clamp_enabled: false,
+            outer_clamp_enabled: true,
 
             // WayVes sRGB (0.0353, 0.5216, 0.9725) -> linear (0.0027, 0.2345, 0.9387).
             color: [0.0027, 0.2345, 0.9387],
@@ -731,7 +735,7 @@ impl NcsParams {
             sphere_strength: 1.0,
             sphere_center: [0.0, 0.0, 0.0],
             sphere_scale: [1.0, 1.0, 1.0],
-            outer_clamp_enabled: false,
+            outer_clamp_enabled: true,
 
             color: [0.08, 0.45, 1.0],
             opacity: 0.15,
@@ -912,6 +916,29 @@ impl NcsParams {
         p.flow = [0.0, 0.18, 0.0, 0.20];
         p.max_fps = 60;
         p.visualizer_style = 3;
+        p
+    }
+
+    /// Dedicated iridescent holographic orbital ring preset (`shaders/prism_ring.wgsl`).
+    pub fn prism_ring() -> Self {
+        let mut p = Self::fluid_edge();
+        p.particle_density = 1.0;
+        p.particle_size = 2.6;
+        p.sphere_radius_ratio = 0.72;
+        p.sphere_feather = 0.65;
+        p.rotation_speed = 0.34;
+        p.color = [0.025, 0.76, 1.0];
+        p.glow_color = [0.78, 0.075, 0.96];
+        p.opacity = 0.28;
+        p.glow_size_ratio = 0.032;
+        p.glow_intensity = 1.08;
+        p.color_tracking = false; // false = iridescent hologram, true = custom duo-tone tint
+        p.radius_audio_multiplier = 0.14;
+        p.fractal_audio_multiplier = 2.2;
+        p.outer_clamp_enabled = true;
+        p.edge_dynamic = true;
+        p.max_fps = 60;
+        p.visualizer_style = 5;
         p
     }
 
@@ -1096,7 +1123,7 @@ impl NcsParams {
             ],
             flags: [
                 if self.color_tracking { 1 } else { 0 },
-                self.visualizer_style.min(4),
+                self.visualizer_style.min(6),
                 self.color_theme.min(1),
                 packed_flags,
             ],
@@ -1260,6 +1287,7 @@ mod tests {
             PresetId::AndroidStyle,
             PresetId::UltraSphere,
             PresetId::LowEndNcs,
+            PresetId::PrismRing,
         ] {
             let params = preset.to_params();
             let json = serde_json::to_string(&params).expect("serialize preset");
@@ -1355,7 +1383,7 @@ mod tests {
         p.glow_mode = 1;
         p.visualizer_style = 99;
         let u = p.to_uniforms(640, 360, 0.0, 0.0, 0.0, 0.0, 0.0);
-        assert_eq!(u.flags[1], 4);
+        assert_eq!(u.flags[1], 6);
         assert_eq!(u.flags[2], 1);
         assert_eq!(u.flags[3], 1 | 4 | 8 | 16);
         p.edge_dynamic = false;

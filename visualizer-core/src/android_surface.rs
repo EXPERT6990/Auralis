@@ -10,7 +10,7 @@ use raw_window_handle::{AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplay
 use crate::audio::{AudioFrame, AudioProcessor, FFT_SIZE, FftAnalyzer};
 use crate::params::NcsParams;
 use crate::pipeline::VisualizerPipeline;
-use crate::pipelines::NcsPipeline;
+use crate::pipelines::VisualizerRouter;
 use crate::pipelines::ncs::{adapter_supports_full_atomic, recommended_limits};
 
 struct SharedState {
@@ -165,7 +165,7 @@ fn try_init_backend(
         wgpu::Device,
         wgpu::Queue,
         wgpu::SurfaceConfiguration,
-        NcsPipeline,
+        VisualizerRouter,
     ),
     String,
 > {
@@ -246,7 +246,7 @@ fn try_init_backend(
     };
     surface.configure(&device, &config);
 
-    let pipeline = NcsPipeline::new_with_capability(
+    let pipeline = VisualizerRouter::new_with_capability(
         &device,
         width,
         height,

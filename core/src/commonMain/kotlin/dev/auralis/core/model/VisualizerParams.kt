@@ -33,7 +33,10 @@ enum class PresetId(val displayName: String) {
     ULTRA_SPHERE("Ultra Sphere"),
 
     @SerialName("low_end_ncs")
-    LOW_END_NCS("NCS Lite");
+    LOW_END_NCS("NCS Lite"),
+
+    @SerialName("prism_ring")
+    PRISM_RING("Prism Ring");
 
     fun toParams(): NcsParams = when (this) {
         FLUID_EDGE -> NcsParams.fluidEdge()
@@ -46,6 +49,7 @@ enum class PresetId(val displayName: String) {
         ANDROID_STYLE -> NcsParams.androidStyle()
         ULTRA_SPHERE -> NcsParams.ultraSphere()
         LOW_END_NCS -> NcsParams.lowEndNcs()
+        PRISM_RING -> NcsParams.prismRing()
     }
 }
 
@@ -255,7 +259,7 @@ data class NcsParams(
             displace = cleanList(displace, d.displace, -2.0f, 2.0f),
             flow = cleanList(flow, d.flow, -3.0f, 3.0f),
             maxFps = if (maxFps <= 0) 0 else maxFps.coerceIn(15, 240),
-            visualizerStyle = visualizerStyle.coerceIn(0, 4),
+            visualizerStyle = visualizerStyle.coerceIn(0, 6),
             colorTheme = colorTheme.coerceIn(0, 1),
             edgeDynamic = edgeDynamic,
         )
@@ -274,7 +278,7 @@ data class NcsParams(
             sphereRadiusRatio = 0.7237f,
             sphereFeather = 0.45f,
             rotationSpeed = 0.0f,
-            outerClampEnabled = false,
+            outerClampEnabled = true,
             color = listOf(0.0020f, 0.16f, 0.95f),
             opacity = 0.10f,
             colorIntensityAddStrength = 0.22f,
@@ -313,7 +317,7 @@ data class NcsParams(
             sphereRadiusRatio = 0.7236f,
             sphereFeather = 0.50f,
             rotationSpeed = 0.0f,
-            outerClampEnabled = false,
+            outerClampEnabled = true,
             color = listOf(0.0027f, 0.2345f, 0.9387f),
             opacity = 0.30f,
             colorIntensityAddStrength = 0.38f,
@@ -395,7 +399,7 @@ data class NcsParams(
             sphereFeather = 0.50f,
             rotationSpeed = 0.0f,
             rotationAngles = listOf(0.0f, 30.0f, 0.0f),
-            outerClampEnabled = false,
+            outerClampEnabled = true,
             color = listOf(0.08f, 0.45f, 1.0f),
             opacity = 0.15f,
             colorIntensityAddStrength = 0.40f,
@@ -521,6 +525,26 @@ data class NcsParams(
             flow = listOf(0.0f, 0.18f, 0.0f, 0.20f),
             maxFps = 60,
             visualizerStyle = 3,
+        )
+
+        fun prismRing(): NcsParams = fluidEdge().copy(
+            particleDensity = 1.0f,
+            particleSize = 2.6f,
+            sphereRadiusRatio = 0.72f,
+            sphereFeather = 0.65f,
+            rotationSpeed = 0.34f,
+            color = listOf(0.025f, 0.76f, 1.0f),
+            glowColor = listOf(0.78f, 0.075f, 0.96f),
+            opacity = 0.28f,
+            glowSizeRatio = 0.032f,
+            glowIntensity = 1.08f,
+            colorTracking = false,
+            radiusAudioMultiplier = 0.14f,
+            fractalAudioMultiplier = 2.2f,
+            outerClampEnabled = true,
+            edgeDynamic = true,
+            maxFps = 60,
+            visualizerStyle = 5,
         )
     }
 }

@@ -4,7 +4,7 @@ use crate::audio::{AudioFrame, AudioProcessor};
 use crate::audio_capture::LoopbackCapture;
 use crate::params::NcsParams;
 use crate::pipeline::VisualizerPipeline;
-use crate::pipelines::NcsPipeline;
+use crate::pipelines::VisualizerRouter;
 use crate::pipelines::ncs::{adapter_supports_full_atomic, recommended_limits};
 
 const BYTES_PER_PIXEL: u32 = 4;
@@ -15,7 +15,7 @@ const ROW_ALIGNMENT: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
 pub struct OffscreenRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    pipeline: NcsPipeline,
+    pipeline: VisualizerRouter,
     target_tex: wgpu::Texture,
     target_view: wgpu::TextureView,
     staging_buf: wgpu::Buffer,
@@ -61,7 +61,7 @@ impl OffscreenRenderer {
 
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let params = NcsParams::fluid_edge();
-        let pipeline = NcsPipeline::new_with_capability(
+        let pipeline = VisualizerRouter::new_with_capability(
             &device,
             w,
             h,

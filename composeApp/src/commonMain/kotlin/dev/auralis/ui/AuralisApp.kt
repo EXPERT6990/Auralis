@@ -118,6 +118,8 @@ internal val StyleOptions = listOf(
     2 to "Sphere + Edge",
     3 to "NCS Lite",
     4 to "Lite + Edge",
+    5 to "Prism Ring",
+    6 to "Prism + Edge",
     1 to "Fluid Edge",
 )
 

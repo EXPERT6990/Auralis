@@ -431,7 +431,10 @@ fn cs_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             } else if (outer_clamp && dist > base_radius) {
                 let n_vec = vec_from_c / dist;
                 let overshoot = dist - base_radius;
-                p = sphere_ctr + n_vec * (base_radius + overshoot * 0.045);
+                // Soft asymptotic cap keeps heavy bass folds hugging the sphere rim (<~5% max)
+                // instead of flying across the viewport.
+                let soft_over = (overshoot * 0.032) / (1.0 + overshoot * 0.65);
+                p = sphere_ctr + n_vec * (base_radius + soft_over);
             }
         }
 

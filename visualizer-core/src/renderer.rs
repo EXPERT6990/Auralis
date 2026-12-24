@@ -5,7 +5,7 @@ use winit::window::Window;
 use crate::audio::AudioFrame;
 use crate::params::NcsParams;
 use crate::pipeline::VisualizerPipeline;
-use crate::pipelines::NcsPipeline;
+use crate::pipelines::VisualizerRouter;
 use crate::pipelines::ncs::{adapter_supports_full_atomic, recommended_limits};
 
 /// Owns the `wgpu` device, queue, surface, and active visualizer pipeline.
@@ -82,7 +82,7 @@ impl VisualizerRenderer {
         };
         surface.configure(&device, &config);
 
-        let pipeline: Box<dyn VisualizerPipeline> = Box::new(NcsPipeline::new_with_capability(
+        let pipeline: Box<dyn VisualizerPipeline> = Box::new(VisualizerRouter::new_with_capability(
             &device,
             width,
             height,

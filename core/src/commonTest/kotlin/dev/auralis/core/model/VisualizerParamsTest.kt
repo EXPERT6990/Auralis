@@ -76,11 +76,16 @@ class VisualizerParamsTest {
         assertEquals(30.0f, PresetId.WAYVES_SHELL.toParams().rotationAngles[1])
 
         val highStyle = NcsParams.lowEndNcs().copy(visualizerStyle = 99).sanitized()
-        assertEquals(4, highStyle.visualizerStyle)
+        assertEquals(6, highStyle.visualizerStyle)
         assertEquals(3, PresetId.LOW_END_NCS.toParams().visualizerStyle)
+        assertEquals(5, PresetId.PRISM_RING.toParams().visualizerStyle)
         assertEquals(
             "\"low_end_ncs\"",
             Json.encodeToString(PresetId.LOW_END_NCS),
+        )
+        assertEquals(
+            "\"prism_ring\"",
+            Json.encodeToString(PresetId.PRISM_RING),
         )
     }
 }

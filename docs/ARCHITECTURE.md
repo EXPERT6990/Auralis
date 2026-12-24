@@ -29,12 +29,14 @@ Auralis/
 │       ├── audio_capture.rs         # Linux PipeWire/PulseAudio monitor via `parec -d @DEFAULT_MONITOR@`
 │       ├── pipeline.rs              # VisualizerPipeline trait
 │       ├── pipelines/
-│       │   ├── mod.rs
-│       │   ├── ncs.rs               # NcsPipeline (clear + atomic scatter + resolve/glow)
+│       │   ├── mod.rs               # VisualizerRouter switching NcsPipeline (0..=4) <-> PrismRingPipeline (5..=6)
+│       │   ├── ncs.rs               # NcsPipeline (clear + atomic scatter + resolve/glow, plus Lite fallback)
+│       │   ├── prism.rs             # Dedicated PrismRingPipeline (iridescent orbital halo, zero compute/atomics)
 │       │   └── fluid.rs             # Phase 5 Navier-Stokes placeholder
 │       ├── shaders/
 │       │   ├── ncs.wgsl             # Exact 3-pass atomic WGSL (4D periodic Perlin pnoise, real color tracking, multi-pass GLava/WayVes glow)
-│       │   └── ncs_lite.wgsl        # Ultra-low-cost single-pass WGSL NCS sphere (zero compute/atomics, 624B uniform)
+│       │   ├── ncs_lite.wgsl        # Ultra-low-cost single-pass WGSL NCS sphere (zero compute/atomics, 624B uniform)
+│       │   └── prism_ring.wgsl      # Dedicated holographic orbital ring shader (DiscordStyle inspiration, no logo)
 │       ├── renderer.rs              # Desktop winit/wgpu renderer (`cfg(feature = "preview")`)
 │       ├── offscreen.rs             # Headless offscreen wgpu renderer -> RGBA bytes (Desktop JNA embed)
 │       ├── android_surface.rs       # Android ANativeWindow wgpu render thread (`cfg(target_os = "android")`)
@@ -113,7 +115,7 @@ Auralis/
 Shared between Rust (`NcsParams` in `visualizer-core/src/params.rs`) and Kotlin (`NcsParams` in `core/.../VisualizerParams.kt`).
 - Keys are **`snake_case`** (`particle_density`, `sphere_radius_ratio`, `glow_intensity`, `radial_displacement`, `max_fps`, etc.).
 - `max_fps` defaults to `60` (`0` = uncapped) with `#[serde(default = "default_max_fps")]`.
-- `visualizer_style` defaults to `2` (`0` = NCS Sphere, `1` = Fluid Edge, `2` = Sphere + Fluid Edge, `3` = NCS Lite single-pass low-end, `4` = NCS Lite + Fluid Edge) with `#[serde(default = "default_visualizer_style")]`.
+- `visualizer_style` defaults to `2` (`0` = NCS Sphere, `1` = Fluid Edge, `2` = Sphere + Fluid Edge, `3` = NCS Lite single-pass low-end, `4` = NCS Lite + Fluid Edge, `5` = Prism Ring iridescent orbital halo, `6` = Prism + Fluid Edge) with `#[serde(default = "default_visualizer_style")]`. Fresh Android installs default to `NCS Lite` (`PresetId.LOW_END_NCS`, style `3`).
 - `PresetId` variants (10 total): `fluid_edge` (default), `classic_blue` (`Classic Blue (GLava)`), `wayves_default` (`WayVes Default`), `wayves_mic` (`WayVes Pink Mic`), `wayves_shell` (`WayVes Shell`), `glava_purple` (`GLava Purple`), `glava_crimson` (`GLava Crimson`), `android_style` (`Android Neon`), `ultra_sphere` (`Ultra Sphere`), `low_end_ncs` (`NCS Lite`).
 - Full GLava + WayVes uniform parity (`#[serde(default)]` backward-compatible): `grid_type` (`0`=Rect Sheet, `1`=Spherical Grid, `2`=Polar Rings), `grid_z_layers`, `grid_z_size`, `form_scale`, `rotation_angles`, `rotation_center`, `sphere_strength`, `sphere_center`, `sphere_scale`, `outer_clamp_enabled`, `opacity_multiplier`, `color_blend_subtract`, `color_tracking` (real atomic RGBA buffer lazily allocated), `glow_size_y_ratio`, `glow_offset_angle`, `glow_max_angle`, `glow_color_influence`, `glow_on_top`, `glow_passes` (`1..3`), `glow_blend_mode` (`0`=Additive, `1`=Overlay across GLava, WayVes, and Lite shaders), `glow_mode` (`0`=GLava `dist + dist/pow(len, p)`, `1`=WayVes `glowLightVal`), `audio_exponent`, `audio_sample_points[9]`, `audio_sample_diffs[9]` (Point 0/Δ0 drives bass radius pulse; Points 1–8/Δ1–8 feed the 8-band sorted fractal response), `noise_type` (`0`=normal, `1`=abs ridged), `constant_noise_multiplier`, `affect_opacity`, `affect_size`, `noise_loop`, `noise_loop_frames`, `fractal_dimensions[4]`, plus WayVes host Audio DSP settings (`audio_gravity`, `audio_average_frames`, `audio_smooth_factor`, `audio_adjacent_samples`, `audio_sample_mode`, `audio_round_formula`, `audio_hybrid_weight`, `audio_fft_scale`, `audio_fft_cutoff`).
 - `NcsUniforms` is 368 bytes (16-byte aligned; `NcsLiteUniforms` is 624 bytes). `NcsUniforms.bass` carries `audio_radius` from `audio_sample_points[0]`/`diffs[0]` and `NcsUniforms.displace[3]` carries the CPU-computed 8-band sorted fractal audio response (`compute_wayves_audio_ex`).
