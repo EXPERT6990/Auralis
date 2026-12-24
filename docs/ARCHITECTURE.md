@@ -68,8 +68,11 @@ Auralis/
 ├── composeApp/                      # Shared Compose Multiplatform UI (OS-agnostic)
 │   └── src/
 │       ├── commonMain/kotlin/dev/auralis/ui/
-│       │   ├── AuralisApp.kt        # Responsive desktop/mobile UI, word-by-word pill, instrumental card
-│       │   └── PlatformInfo.kt      # expect platformDisplayName()
+│       │   ├── AuralisApp.kt            # Root fullscreen stage, lyrics overlay, playback HUD, sliders
+│       │   ├── AuralisSettingsState.kt  # @Stable state holder keeping Compose lambda sizes small (prevents ART VerifyError)
+│       │   ├── AuralisSettingsPanel.kt  # SettingsOverlayPanel + Display, Lyrics, Audio, About tabs
+│       │   ├── VisualizerSettingsTab.kt # Style-aware Visualizer sub-tabs (Style, Color & Glow, Form & Sphere, Fractal & Flow, Audio DSP)
+│       │   └── PlatformInfo.kt          # expect platformDisplayName()
 │       ├── jvmMain/.../PlatformInfo.jvm.kt
 │       └── androidMain/.../PlatformInfo.android.kt
 ├── desktopApp/                      # JVM Desktop host (Linux / Windows)
