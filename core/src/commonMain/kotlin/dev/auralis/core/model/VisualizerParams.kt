@@ -8,30 +8,6 @@ enum class PresetId(val displayName: String) {
     @SerialName("fluid_edge")
     FLUID_EDGE("Fluid Edge"),
 
-    @SerialName("classic_blue")
-    CLASSIC_BLUE("Classic Blue (GLava)"),
-
-    @SerialName("wayves_default")
-    WAYVES_DEFAULT("WayVes Default"),
-
-    @SerialName("wayves_mic")
-    WAYVES_MIC("WayVes Pink Mic"),
-
-    @SerialName("wayves_shell")
-    WAYVES_SHELL("WayVes Shell"),
-
-    @SerialName("glava_purple")
-    GLAVA_PURPLE("GLava Purple"),
-
-    @SerialName("glava_crimson")
-    GLAVA_CRIMSON("GLava Crimson"),
-
-    @SerialName("android_style")
-    ANDROID_STYLE("Android Neon"),
-
-    @SerialName("ultra_sphere")
-    ULTRA_SPHERE("Ultra Sphere"),
-
     @SerialName("low_end_ncs")
     LOW_END_NCS("NCS Lite"),
 
@@ -43,14 +19,6 @@ enum class PresetId(val displayName: String) {
 
     fun toParams(): NcsParams = when (this) {
         FLUID_EDGE -> NcsParams.fluidEdge()
-        CLASSIC_BLUE -> NcsParams.classicBlue()
-        WAYVES_DEFAULT -> NcsParams.wayvesDefault()
-        WAYVES_MIC -> NcsParams.wayvesMic()
-        WAYVES_SHELL -> NcsParams.wayvesShell()
-        GLAVA_PURPLE -> NcsParams.glavaPurple()
-        GLAVA_CRIMSON -> NcsParams.glavaCrimson()
-        ANDROID_STYLE -> NcsParams.androidStyle()
-        ULTRA_SPHERE -> NcsParams.ultraSphere()
         LOW_END_NCS -> NcsParams.lowEndNcs()
         PRISM_RING -> NcsParams.prismRing()
         FLUID_SIM -> NcsParams.fluidSim()
@@ -87,7 +55,7 @@ data class NcsParams(
     @SerialName("rotation_angles") val rotationAngles: List<Float> = listOf(0.0f, 0.0f, 0.0f),
     @SerialName("rotation_center") val rotationCenter: List<Float> = listOf(0.0f, 0.0f, 0.0f),
 
-    // 2. Sphere controls (WayVes + GLava)
+    // 2. Sphere controls
     @SerialName("sphere_strength") val sphereStrength: Float = 1.0f,
     @SerialName("sphere_center") val sphereCenter: List<Float> = listOf(0.0f, 0.0f, 0.0f),
     @SerialName("sphere_scale") val sphereScale: List<Float> = listOf(1.0f, 1.0f, 1.0f),
@@ -103,14 +71,14 @@ data class NcsParams(
     @SerialName("particle_feather") val particleFeather: Float = 1.0f,
     @SerialName("color_tracking") val colorTracking: Boolean = false,
 
-    // 4. Glow post-process (WayVes + GLava)
+    // 4. Glow post-process
     @SerialName("glow_size_ratio") val glowSizeRatio: Float = 0.036f,
     @SerialName("glow_size_y_ratio") val glowSizeYRatio: Float = 0.0f,
     @SerialName("glow_intensity") val glowIntensity: Float = 0.95f,
     @SerialName("glow_directions") val glowDirections: Float = 12.0f,
     @SerialName("glow_quality") val glowQuality: Float = 4.0f,
     @SerialName("glow_color") val glowColor: List<Float> = listOf(0.0021f, 0.045f, 0.72f),
-    /** 0 = Additive (`above + below`, WayVes default 0), 1 = Overlay (`above + (1 - above.a) * below`). */
+    /** 0 = Additive, 1 = Overlay. */
     @SerialName("glow_blend_mode") val glowBlendMode: Int = 0,
     @SerialName("glow_brightness_offset") val glowBrightnessOffset: Float = 0.5f,
     @SerialName("glow_light_strength") val glowLightStrength: Float = 0.92f,
@@ -130,7 +98,7 @@ data class NcsParams(
     @SerialName("audio_sample_points") val audioSamplePoints: List<Float> = DEFAULT_SAMPLE_POINTS,
     @SerialName("audio_sample_diffs") val audioSampleDiffs: List<Float> = DEFAULT_SAMPLE_DIFFS,
 
-    // 6. Audio DSP (WayVes host pipeline)
+    // 6. Audio DSP
     @SerialName("audio_gravity") val audioGravity: Float = 4.2f,
     @SerialName("audio_average_frames") val audioAverageFrames: Int = 5,
     @SerialName("audio_smooth_factor") val audioSmoothFactor: Float = 0.025f,
@@ -141,7 +109,7 @@ data class NcsParams(
     @SerialName("audio_fft_scale") val audioFftScale: Float = 1.0f,
     @SerialName("audio_fft_cutoff") val audioFftCutoff: Float = 0.0f,
 
-    // 7. Fractal field & flow (WayVes + GLava)
+    // 7. Wave field & flow
     @SerialName("octave_multiplier") val octaveMultiplier: Float = 0.25f,
     @SerialName("octave_scale") val octaveScale: Float = 1.0f,
     val complexity: Int = 3,
@@ -165,12 +133,12 @@ data class NcsParams(
     // 8. Runtime performance & visualizer style
     @SerialName("max_fps") val maxFps: Int = 60,
     /**
-     * 0 = NCS Sphere, 1 = Fluid Edge, 2 = Sphere + Fluid Edge,
-     * 3 = NCS Lite (low-end single-pass), 4 = NCS Lite + Fluid Edge,
+     * 1 = Fluid Edge, 3 = NCS Lite (single-pass), 4 = NCS Lite + Fluid Edge,
      * 5 = Prism Ring, 6 = Prism + Fluid Edge,
      * 7 = Fluid Sim (Navier-Stokes), 8 = Fluid Sim + Fluid Edge.
+     * Legacy styles 0/2 automatically map to 3/4.
      */
-    @SerialName("visualizer_style") val visualizerStyle: Int = 2,
+    @SerialName("visualizer_style") val visualizerStyle: Int = 4,
     /** 0 = Custom / Default, 1 = Google Theme (dynamic rainbow palette). */
     @SerialName("color_theme") val colorTheme: Int = 0,
     /** When true, Fluid Edge smoothly rotates an asymmetric n-band FFT wave around the perimeter. */
@@ -267,7 +235,11 @@ data class NcsParams(
             displace = cleanList(displace, d.displace, -2.0f, 2.0f),
             flow = cleanList(flow, d.flow, -3.0f, 3.0f),
             maxFps = if (maxFps <= 0) 0 else maxFps.coerceIn(15, 240),
-            visualizerStyle = visualizerStyle.coerceIn(0, 8),
+            visualizerStyle = when (visualizerStyle) {
+                0 -> 3
+                2 -> 4
+                else -> visualizerStyle.coerceIn(1, 8)
+            },
             colorTheme = colorTheme.coerceIn(0, 1),
             edgeDynamic = edgeDynamic,
             transparentBackground = transparentBackground,
@@ -279,230 +251,6 @@ data class NcsParams(
         val DEFAULT_SAMPLE_DIFFS: List<Float> = List(9) { 0.05f }
 
         fun fluidEdge(): NcsParams = NcsParams()
-
-        fun classicBlue(): NcsParams = NcsParams(
-            gridType = 0,
-            particleDensity = 0.95f,
-            particleSize = 3.0f,
-            sphereRadiusRatio = 0.7237f,
-            sphereFeather = 0.45f,
-            rotationSpeed = 0.0f,
-            outerClampEnabled = true,
-            color = listOf(0.0020f, 0.22f, 0.96f),
-            opacity = 0.065f,
-            colorIntensityAddStrength = 0.22f,
-            colorBlendSubtract = true,
-            antiAlias = 5.0f,
-            particleFeather = 1.0f,
-            glowSizeRatio = 0.028f,
-            glowIntensity = 0.68f,
-            glowDirections = 16.0f,
-            glowQuality = 6.0f,
-            glowColor = listOf(0.0015f, 0.14f, 0.88f),
-            glowBlendMode = 0,
-            glowBrightnessOffset = 0.5f,
-            glowLightStrength = 0.92f,
-            glowMode = 0,
-            radiusAudioMultiplier = 0.20f,
-            fractalAudioMixing = 0.50f,
-            fractalAudioMultiplier = 8.5f,
-            audioExponent = 1.05f,
-            octaveMultiplier = 0.25f,
-            octaveScale = 1.0f,
-            complexity = 3,
-            fScale = 4.6f,
-            minVal = -5.0f,
-            maxVal = 5.0f,
-            constantNoiseMultiplier = 0.02f,
-            displace = listOf(0.2895f, 0.2500f, 0.3026f),
-            flow = listOf(0.0f, 0.22f, 0.0f, 0.12f),
-            visualizerStyle = 0,
-        )
-
-        fun wayvesDefault(): NcsParams = NcsParams(
-            gridType = 0,
-            particleDensity = 0.90f,
-            particleSize = 3.0f,
-            sphereRadiusRatio = 0.7236f,
-            sphereFeather = 0.50f,
-            rotationSpeed = 0.0f,
-            outerClampEnabled = true,
-            color = listOf(0.0027f, 0.2345f, 0.9387f),
-            opacity = 0.30f,
-            colorIntensityAddStrength = 0.38f,
-            colorBlendSubtract = false,
-            antiAlias = 8.5f,
-            particleFeather = 1.0f,
-            glowSizeRatio = 0.0474f,
-            glowIntensity = 1.0f,
-            glowDirections = 16.0f,
-            glowQuality = 6.0f,
-            glowColor = listOf(0.0021f, 0.0030f, 0.3763f),
-            glowBlendMode = 1,
-            glowBrightnessOffset = 0.0f,
-            glowLightStrength = 0.50f,
-            glowMode = 1,
-            radiusAudioMultiplier = 0.26f,
-            fractalAudioMixing = 0.50f,
-            fractalAudioMultiplier = 6.4f,
-            audioExponent = 1.02f,
-            octaveMultiplier = 0.25f,
-            octaveScale = 1.0f,
-            complexity = 3,
-            fScale = 3.8f,
-            minVal = -5.0f,
-            maxVal = 5.0f,
-            constantNoiseMultiplier = 0.02f,
-            displace = listOf(0.3884f, 0.3358f, 0.3753f),
-            flow = listOf(0.0f, 0.38f, 0.0f, 0.13f),
-            visualizerStyle = 0,
-        )
-
-        fun wayvesMic(): NcsParams = NcsParams(
-            gridType = 1,
-            particleDensity = 0.42f,
-            particleSize = 1.5f,
-            sphereRadiusRatio = 0.0f,
-            sphereFeather = 0.0f,
-            rotationSpeed = 0.06f,
-            gridZLayers = 3,
-            gridZSize = 0.45f,
-            formScale = listOf(3.0f, 3.0f, 3.0f),
-            outerClampEnabled = false,
-            color = listOf(1.0f, 0.0742f, 0.3515f),
-            opacity = 0.139f,
-            colorIntensityAddStrength = 0.90f,
-            colorBlendSubtract = false,
-            antiAlias = 6.0f,
-            particleFeather = 0.60f,
-            glowSizeRatio = 0.0184f,
-            glowIntensity = 0.90f,
-            glowDirections = 16.0f,
-            glowQuality = 6.0f,
-            glowColor = listOf(0.2542f, 0.0f, 0.1500f),
-            glowBlendMode = 0,
-            glowBrightnessOffset = 0.50f,
-            glowLightStrength = 0.92f,
-            glowMixAlpha = 0.0f,
-            glowMode = 1,
-            radiusAudioMultiplier = 0.0f,
-            fractalAudioMixing = 0.50f,
-            fractalAudioMultiplier = 3.0f,
-            octaveMultiplier = 0.20f,
-            octaveScale = 2.0f,
-            complexity = 4,
-            fScale = 6.4f,
-            minVal = -5.0f,
-            maxVal = 5.0f,
-            constantNoiseMultiplier = 0.05f,
-            displace = listOf(-0.62f, 0.36f, -0.62f),
-            flow = listOf(-0.19f, 0.13f, 0.19f, 0.094f),
-            visualizerStyle = 0,
-        )
-
-        fun wayvesShell(): NcsParams = NcsParams(
-            gridType = 0,
-            particleDensity = 0.62f,
-            particleSize = 3.0f,
-            sphereRadiusRatio = 0.73f,
-            sphereFeather = 0.50f,
-            rotationSpeed = 0.0f,
-            rotationAngles = listOf(0.0f, 30.0f, 0.0f),
-            outerClampEnabled = true,
-            color = listOf(0.08f, 0.45f, 1.0f),
-            opacity = 0.15f,
-            colorIntensityAddStrength = 0.40f,
-            colorBlendSubtract = false,
-            antiAlias = 4.5f,
-            particleFeather = 1.0f,
-            glowSizeRatio = 0.0474f,
-            glowIntensity = 0.50f,
-            glowDirections = 16.0f,
-            glowQuality = 6.0f,
-            glowColor = listOf(0.02f, 0.1125f, 0.25f),
-            glowBlendMode = 1,
-            glowBrightnessOffset = 0.0f,
-            glowLightStrength = 0.50f,
-            glowMode = 1,
-            radiusAudioMultiplier = 0.15f,
-            fractalAudioMixing = 0.50f,
-            fractalAudioMultiplier = 6.4f,
-            octaveMultiplier = 0.25f,
-            octaveScale = 1.0f,
-            complexity = 3,
-            fScale = 3.8f,
-            minVal = -5.0f,
-            maxVal = 5.0f,
-            constantNoiseMultiplier = 0.02f,
-            displace = listOf(0.3884f, 0.3358f, 0.3753f),
-            flow = listOf(0.0f, 0.38f, 0.0f, 0.18f),
-            visualizerStyle = 0,
-        )
-
-        fun glavaPurple(): NcsParams = classicBlue().copy(
-            color = listOf(0.14f, 0.022f, 0.65f),
-            glowColor = listOf(0.10f, 0.014f, 0.48f),
-            opacity = 0.09f,
-            colorIntensityAddStrength = 0.22f,
-            glowIntensity = 0.72f,
-            visualizerStyle = 0,
-        )
-
-        fun glavaCrimson(): NcsParams = classicBlue().copy(
-            color = listOf(1.0f, 0.012f, 0.095f),
-            glowColor = listOf(0.68f, 0.008f, 0.065f),
-            opacity = 0.18f,
-            colorIntensityAddStrength = 0.24f,
-            glowIntensity = 0.68f,
-            visualizerStyle = 0,
-        )
-
-        fun androidStyle(): NcsParams = fluidEdge().copy(
-            particleDensity = 0.64f,
-            particleSize = 2.8f,
-            sphereRadiusRatio = 0.78f,
-            color = listOf(0.008f, 0.42f, 1.0f),
-            glowColor = listOf(0.004f, 0.16f, 0.90f),
-            opacity = 0.22f,
-            colorIntensityAddStrength = 0.34f,
-            glowSizeRatio = 0.032f,
-            glowIntensity = 0.95f,
-            glowDirections = 10.0f,
-            glowQuality = 3.0f,
-            complexity = 2,
-            fScale = 4.0f,
-            displace = listOf(0.34f, 0.30f, 0.36f),
-            flow = listOf(0.0f, 0.20f, 0.0f, 0.14f),
-            radiusAudioMultiplier = 0.16f,
-            outerClampEnabled = true,
-            maxFps = 60,
-            visualizerStyle = 2,
-        )
-
-        fun ultraSphere(): NcsParams = wayvesDefault().copy(
-            particleDensity = 1.05f,
-            particleSize = 3.0f,
-            sphereRadiusRatio = 0.76f,
-            color = listOf(0.012f, 0.36f, 1.0f),
-            glowColor = listOf(0.04f, 0.14f, 1.0f),
-            opacity = 0.20f,
-            colorIntensityAddStrength = 0.36f,
-            colorTracking = true,
-            glowSizeRatio = 0.042f,
-            glowIntensity = 1.15f,
-            glowDirections = 16.0f,
-            glowQuality = 6.0f,
-            glowMode = 0,
-            glowLightStrength = 0.92f,
-            glowBrightnessOffset = 0.5f,
-            outerClampEnabled = true,
-            fScale = 4.6f,
-            complexity = 3,
-            rotationSpeed = 0.08f,
-            displace = listOf(0.36f, 0.32f, 0.40f),
-            flow = listOf(0.04f, 0.24f, 0.02f, 0.16f),
-            visualizerStyle = 2,
-        )
 
         fun lowEndNcs(): NcsParams = fluidEdge().copy(
             particleDensity = 0.50f,

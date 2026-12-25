@@ -7,20 +7,20 @@ pub const SPECTRUM_BINS: usize = 64;
 pub const FFT_SIZE: usize = 2048;
 pub const MAX_AVERAGE_FRAMES: usize = 16;
 
-/// WayVes-inspired audio DSP configuration applied before uniforms reach the shaders.
+/// Audio DSP configuration applied before uniforms reach the shaders.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AudioDspConfig {
-    /// Gravity drop rate (higher = faster decay; WayVes default: 4.2).
+    /// Gravity drop rate (higher = faster decay; default: 4.2).
     pub gravity_step: f32,
-    /// Number of recent frames averaged in ring buffer (1..=16; WayVes default: 5).
+    /// Number of recent frames averaged in ring buffer (1..=16; default: 5).
     pub average_frames: u32,
-    /// Adjacent-bin smoothing blend factor (0..1; WayVes default: 0.025).
+    /// Adjacent-bin smoothing blend factor (0..1; default: 0.025).
     pub smooth_factor: f32,
     /// Left/right neighbor count used for adjacent-bin smoothing (0..=8).
     pub adjacent_sample_nums: u32,
-    /// 0 = average, 1 = peak, 2 = hybrid (WayVes `sample-mode`).
+    /// 0 = average, 1 = peak, 2 = hybrid.
     pub sample_mode: u32,
-    /// 0 = circular, 1 = sinusoidal, 2 = linear weighting curve (WayVes `round-formula`).
+    /// 0 = circular, 1 = sinusoidal, 2 = linear weighting curve.
     pub round_formula: u32,
     /// Weight favoring average over peak when `sample_mode == 2`.
     pub sample_hybrid_weight: f32,
@@ -68,8 +68,7 @@ impl Default for AudioFrame {
     }
 }
 
-/// Applies attack/gravity decay, ring-buffer frame averaging, and configurable spatial smoothing
-/// inspired by WayVes's `AudioShaderStages` (gravity -> average -> smooth).
+/// Applies attack/gravity decay, ring-buffer frame averaging, and configurable spatial smoothing.
 #[derive(Debug, Clone)]
 pub struct AudioProcessor {
     smoothed: AudioFrame,
@@ -112,7 +111,7 @@ impl AudioProcessor {
             fft_scale: cfg.fft_scale.clamp(0.1, 4.0),
             fft_cutoff: cfg.fft_cutoff.clamp(0.0, 0.45),
         };
-        // Map WayVes gravity_step (default 4.2 -> decay ~0.16) cleanly.
+        // Map gravity_step (default 4.2 -> decay ~0.16) cleanly.
         self.decay = (self.config.gravity_step * 0.038).clamp(0.03, 0.65);
     }
 
@@ -189,7 +188,7 @@ impl AudioProcessor {
             *v *= inv_w;
         }
 
-        // 3. Adjacent-bin spatial smoothing pass (WayVes round-formula & sample-mode)
+        // 3. Adjacent-bin spatial smoothing pass
         let adj = cfg.adjacent_sample_nums as usize;
         let smooth_amt = cfg.smooth_factor.clamp(0.0, 1.0);
         if adj > 0 && smooth_amt > 0.001 {
@@ -235,7 +234,7 @@ impl AudioProcessor {
 fn round_weight(x: f32, formula: u32) -> f32 {
     let t = x.clamp(0.0, 1.0);
     match formula {
-        // 0 = circular (matches WayVes shaders/utils/audio/utils.glsl)
+        // 0 = circular
         0 => (1.0 - (t - 1.0) * (t - 1.0)).max(0.0).sqrt(),
         // 1 = sinusoidal
         1 => 0.5 * (PI * t - PI * 0.5).sin() + 0.5,

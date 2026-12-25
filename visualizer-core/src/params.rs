@@ -7,27 +7,11 @@ use crate::audio::AudioDspConfig;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PresetId {
-    /// Default balanced preset designed to run smoothly on Android and desktop.
+    /// Default balanced preset (`NCS Lite + Fluid Edge`).
     FluidEdge,
-    /// Exact NCS_Spectrum_GLava classic cobalt sphere.
-    ClassicBlue,
-    /// WayVes starter-configs/ncs.glsl (and batmobile-wallpaper-extreme/ncs.glsl).
-    WayvesDefault,
-    /// WayVes advanced-configs/batmobile-wallpaper-extreme/ncs_mic.glsl (spherical grid, pink).
-    WayvesMic,
-    /// WayVes advanced-configs/WayVes Shell/wayves-shell/center-bar/ncs.glsl (30 deg Y tilt).
-    WayvesShell,
-    /// Purple variant inspired by NCS_Spectrum_GLava screenshots.
-    GlavaPurple,
-    /// Crimson neon variant inspired by NCS_Spectrum_GLava config comments.
-    GlavaCrimson,
-    /// Mobile-tuned Android Neon showcase style (NCS Sphere + sleek edge).
-    AndroidStyle,
-    /// High-density desktop showcase preset with color tracking and wide glow.
-    UltraSphere,
-    /// Ultra-low-cost single-pass NCS-style sphere for low-end/mobile devices.
+    /// Lightweight single-pass NCS-Lite sphere preset (Android default).
     LowEndNcs,
-    /// Iridescent holographic orbital ring with sweeping plasma arcs & sparkles (`prism_ring.wgsl`).
+    /// Iridescent holographic orbital ring (`prism_ring.wgsl`).
     PrismRing,
     /// Music-reactive Eulerian Navier-Stokes fluid simulation (`fluid.wgsl`).
     FluidSim,
@@ -37,14 +21,6 @@ impl PresetId {
     pub fn display_name(self) -> &'static str {
         match self {
             Self::FluidEdge => "Fluid Edge",
-            Self::ClassicBlue => "Classic Blue (GLava)",
-            Self::WayvesDefault => "WayVes Default",
-            Self::WayvesMic => "WayVes Pink Mic",
-            Self::WayvesShell => "WayVes Shell",
-            Self::GlavaPurple => "GLava Purple",
-            Self::GlavaCrimson => "GLava Crimson",
-            Self::AndroidStyle => "Android Neon",
-            Self::UltraSphere => "Ultra Sphere",
             Self::LowEndNcs => "NCS Lite",
             Self::PrismRing => "Prism Ring",
             Self::FluidSim => "Fluid Sim",
@@ -54,14 +30,6 @@ impl PresetId {
     pub fn to_params(self) -> NcsParams {
         match self {
             Self::FluidEdge => NcsParams::fluid_edge(),
-            Self::ClassicBlue => NcsParams::classic_blue(),
-            Self::WayvesDefault => NcsParams::wayves_default(),
-            Self::WayvesMic => NcsParams::wayves_mic(),
-            Self::WayvesShell => NcsParams::wayves_shell(),
-            Self::GlavaPurple => NcsParams::glava_purple(),
-            Self::GlavaCrimson => NcsParams::glava_crimson(),
-            Self::AndroidStyle => NcsParams::android_style(),
-            Self::UltraSphere => NcsParams::ultra_sphere(),
             Self::LowEndNcs => NcsParams::low_end_ncs(),
             Self::PrismRing => NcsParams::prism_ring(),
             Self::FluidSim => NcsParams::fluid_sim(),
@@ -79,7 +47,7 @@ fn default_max_fps() -> u32 {
     60
 }
 fn default_visualizer_style() -> u32 {
-    2
+    4
 }
 fn default_grid_z_layers() -> u32 {
     1
@@ -133,8 +101,8 @@ fn default_hybrid_weight() -> f32 {
     0.65
 }
 
-/// Complete live-tunable parameter set unifying (and exceeding) both
-/// `NCS_Spectrum_GLava` and `WayVes` NCS + Glow + Audio DSP options.
+/// Complete live-tunable parameter set for Auralis lightweight visualizers
+/// (Fluid Edge, NCS Lite, Prism Ring, Fluid Sim) and Audio DSP.
 ///
 /// Spatial parameters (radius, displacements, glow size) are expressed as ratios of
 /// `min(viewport.x, viewport.y) * 0.5` so resizing preserves a centered sphere at any
@@ -142,7 +110,7 @@ fn default_hybrid_weight() -> f32 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NcsParams {
     // 1. Base form & particle density
-    /// 0 = rectangular sheet (GLava/WayVes default), 1 = spherical grid (WayVes), 2 = polar rings.
+    /// 0 = mesh sheet, 1 = polar rings.
     pub grid_type: u32,
     /// Multiplier for particle grid dimensions (e.g. 0.35 mobile, 1.0 desktop).
     pub particle_density: f32,
@@ -154,52 +122,52 @@ pub struct NcsParams {
     pub sphere_feather: f32,
     /// Continuous Y/X rotation speed in radians/sec.
     pub rotation_speed: f32,
-    /// Number of Z grid layers (WayVes `baseForm.numParticles.z`, 1..8).
+    /// Number of Z grid layers.
     #[serde(default = "default_grid_z_layers")]
     pub grid_z_layers: u32,
-    /// Depth span of Z grid layers relative to half_min (WayVes `baseForm.zSize`).
+    /// Depth span of Z grid layers relative to half_min.
     #[serde(default = "default_grid_z_size")]
     pub grid_z_size: f32,
-    /// BaseForm scale divisor (WayVes `baseForm.scale`, default `[2, 2, 2]` matching GLava `/ 2`).
+    /// BaseForm scale divisor (kept for JSON compatibility).
     #[serde(default = "default_form_scale")]
     pub form_scale: [f32; 3],
-    /// Static 3D Euler rotation angles in degrees `[X, Y, Z]` (WayVes `baseForm.rotations`).
+    /// Static 3D Euler rotation angles in degrees `[X, Y, Z]` (kept for JSON compatibility).
     #[serde(default = "default_zero3")]
     pub rotation_angles: [f32; 3],
-    /// Rotation pivot offset relative to viewport center `[X, Y, Z]` (WayVes `baseForm.rotationCenter`).
+    /// Rotation pivot offset relative to viewport center `[X, Y, Z]` (kept for JSON compatibility).
     #[serde(default = "default_zero3")]
     pub rotation_center: [f32; 3],
 
-    // 2. Sphere controls (WayVes + GLava)
-    /// Push strength when particles are inside the sphere (WayVes `sphere.strength`).
+    // 2. Sphere controls
+    /// Push strength when particles are inside the sphere.
     #[serde(default = "default_one")]
     pub sphere_strength: f32,
-    /// Sphere center offset relative to viewport center `[X, Y, Z]` (WayVes `sphere.center`).
+    /// Sphere center offset relative to viewport center `[X, Y, Z]`.
     #[serde(default = "default_zero3")]
     pub sphere_center: [f32; 3],
-    /// Non-uniform sphere push scale `[X, Y, Z]` (WayVes `sphere.scale`).
+    /// Non-uniform sphere push scale `[X, Y, Z]`.
     #[serde(default = "default_one3")]
     pub sphere_scale: [f32; 3],
-    /// Optional soft outer bubble clamp (false = exact GLava/WayVes behavior).
+    /// Optional soft outer bubble clamp.
     #[serde(default)]
     pub outer_clamp_enabled: bool,
 
     // 3. Particle color & blending
     pub color: [f32; 3],
     pub opacity: f32,
-    /// Multiplier applied to particle opacity (WayVes `particle.opacityMultiplier`).
+    /// Multiplier applied to particle opacity.
     #[serde(default = "default_one")]
     pub opacity_multiplier: f32,
     pub color_intensity_add_strength: f32,
-    /// True = GLava `pow(d, cAS) - cAS`, false = WayVes `pow(d, cAS)`.
+    /// Kept for JSON compatibility.
     #[serde(default = "default_true")]
     pub color_blend_subtract: bool,
     pub anti_alias: f32,
     pub particle_feather: f32,
-    /// Real WayVes per-particle RGBA atomic color tracking buffer.
+    /// Alternate palette mode (Prism Ring custom tint / Fluid Sim iridescent cycling).
     pub color_tracking: bool,
 
-    // 4. Glow post-process (WayVes + GLava)
+    // 4. Glow post-process
     /// Glow blur X radius relative to min(width, height).
     pub glow_size_ratio: f32,
     /// Glow blur Y radius relative to min(width, height) (`0` = match X).
@@ -209,29 +177,29 @@ pub struct NcsParams {
     pub glow_directions: f32,
     pub glow_quality: f32,
     pub glow_color: [f32; 3],
-    /// 0 = additive (`above + below`, WayVes default 0), 1 = alpha overlay (`above + (1 - above.w) * below`).
+    /// 0 = additive, 1 = alpha overlay.
     pub glow_blend_mode: u32,
-    /// Exponent/power in WayVes `glowLightVal` (or `0.5` in GLava mode).
+    /// Glow light falloff exponent.
     pub glow_brightness_offset: f32,
-    /// Distance/scale in `glowLightVal` (or `0.92` in GLava mode).
+    /// Glow light distance/strength.
     pub glow_light_strength: f32,
     pub glow_mix_alpha: f32,
-    /// Start angle offset in degrees (WayVes `glow.offsetAngle`).
+    /// Start angle offset in degrees.
     #[serde(default)]
     pub glow_offset_angle: f32,
-    /// Sweep angle in degrees (WayVes `glow.maxAngle`, default `360`).
+    /// Sweep angle in degrees.
     #[serde(default = "default_glow_max_angle")]
     pub glow_max_angle: f32,
-    /// 0 = use sampled color, 1 = use `glow_color` (WayVes `glow.colorInfluence`).
+    /// 0 = use sampled color, 1 = use `glow_color`.
     #[serde(default = "default_one")]
     pub glow_color_influence: f32,
-    /// Stack glow on top of resolved sphere (WayVes `glow.onTop`).
+    /// Stack glow on top of resolved sphere.
     #[serde(default)]
     pub glow_on_top: bool,
     /// Number of sequential glow post-processing passes (1..3).
     #[serde(default = "default_glow_passes")]
     pub glow_passes: u32,
-    /// 0 = GLava tone curve (`dist + dist / pow(len, 0.5)`), 1 = WayVes `glowLightVal(len, offset, strength)`.
+    /// Kept for JSON compatibility.
     #[serde(default)]
     pub glow_mode: u32,
 
@@ -239,46 +207,46 @@ pub struct NcsParams {
     pub radius_audio_multiplier: f32,
     pub fractal_audio_mixing: f32,
     pub fractal_audio_multiplier: f32,
-    /// Exponentiation factor in WayVes `setAudio()` (default `1.02`).
+    /// Audio band exponentiation factor (default `1.02`).
     #[serde(default = "default_audio_exponent")]
     pub audio_exponent: f32,
-    /// 9 normalized spectrum sample positions (WayVes `audio.samplePoints[9]`).
+    /// 9 normalized spectrum sample positions.
     #[serde(default = "default_sample_points")]
     pub audio_sample_points: [f32; 9],
-    /// 9 sample step offsets (WayVes `audio.samplePointsDifferences[9]`).
+    /// 9 sample step offsets.
     #[serde(default = "default_sample_diffs")]
     pub audio_sample_diffs: [f32; 9],
 
-    // 6. Audio DSP (WayVes host pipeline)
-    /// Peak gravity falloff rate (WayVes `gravity-step`, default `4.2`).
+    // 6. Audio DSP
+    /// Peak gravity falloff rate (default `4.2`).
     #[serde(default = "default_gravity_step")]
     pub audio_gravity: f32,
-    /// Number of recent frames averaged (WayVes `average-frames`, 1..16).
+    /// Number of recent frames averaged (1..16).
     #[serde(default = "default_average_frames")]
     pub audio_average_frames: u32,
-    /// Spatial bin smoothing blend (WayVes `smooth-factor`, 0..1).
+    /// Spatial bin smoothing blend (0..1).
     #[serde(default = "default_smooth_factor")]
     pub audio_smooth_factor: f32,
-    /// Neighbor bin count for spatial smoothing (WayVes `adjacent-sample-nums`, 0..8).
+    /// Neighbor bin count for spatial smoothing (0..8).
     #[serde(default = "default_adjacent_samples")]
     pub audio_adjacent_samples: u32,
-    /// 0 = average, 1 = peak, 2 = hybrid (WayVes `sample-mode`).
+    /// 0 = average, 1 = peak, 2 = hybrid.
     #[serde(default)]
     pub audio_sample_mode: u32,
-    /// 0 = circular, 1 = sinusoidal, 2 = linear (WayVes `round-formula`).
+    /// 0 = circular, 1 = sinusoidal, 2 = linear.
     #[serde(default)]
     pub audio_round_formula: u32,
-    /// Hybrid mode balance favoring average (WayVes `sample-hybrid-weight`).
+    /// Hybrid mode balance favoring average.
     #[serde(default = "default_hybrid_weight")]
     pub audio_hybrid_weight: f32,
-    /// Post-FFT gain multiplier (WayVes `fft-scale` normalized around `1.0`).
+    /// Post-FFT gain multiplier (normalized around `1.0`).
     #[serde(default = "default_one")]
     pub audio_fft_scale: f32,
     /// Normalized bass cutoff ratio (`0.0` = off, up to `0.45`).
     #[serde(default)]
     pub audio_fft_cutoff: f32,
 
-    // 7. Fractal field & flow (WayVes + GLava)
+    // 7. Wave field & flow
     pub octave_multiplier: f32,
     pub octave_scale: f32,
     pub complexity: u32,
@@ -288,25 +256,25 @@ pub struct NcsParams {
     pub max_val: f32,
     pub offset: f32,
     pub noise_multiplier: f32,
-    /// 0 = signed normal noise, 1 = abs ridged noise (WayVes `fractalField.noiseType`).
+    /// 0 = signed normal noise, 1 = abs ridged noise.
     #[serde(default)]
     pub noise_type: u32,
-    /// Constant noise baseline added alongside audio value (WayVes `constantNoiseMultiplier`).
+    /// Constant noise baseline added alongside audio value.
     #[serde(default)]
     pub constant_noise_multiplier: f32,
-    /// Amount fractal noise modulates particle opacity (WayVes `affectOpacity`).
+    /// Amount fractal noise modulates particle opacity.
     #[serde(default)]
     pub affect_opacity: f32,
-    /// Amount fractal noise modulates particle size (WayVes `affectSize`).
+    /// Amount fractal noise modulates particle size.
     #[serde(default)]
     pub affect_size: f32,
-    /// Enable periodic noise looping (WayVes `fractalField.loop`).
+    /// Enable periodic noise looping.
     #[serde(default)]
     pub noise_loop: bool,
-    /// Loop frame period (WayVes `fractalField.loopFrames`).
+    /// Loop frame period.
     #[serde(default = "default_loop_frames")]
     pub noise_loop_frames: u32,
-    /// Fractal domain dimensions divisor `[X, Y, Z, W]` (WayVes `fractalField.dimensions`).
+    /// Fractal domain dimensions divisor `[X, Y, Z, W]`.
     #[serde(default = "default_one4")]
     pub fractal_dimensions: [f32; 4],
     pub radial_displacement: bool,
@@ -346,7 +314,7 @@ impl Default for NcsParams {
 }
 
 impl NcsParams {
-    /// Extracts live WayVes-style audio DSP parameters for `AudioProcessor`.
+    /// Extracts live audio DSP parameters for `AudioProcessor`.
     pub fn audio_dsp_config(&self) -> AudioDspConfig {
         AudioDspConfig {
             gravity_step: self.audio_gravity,
@@ -361,7 +329,7 @@ impl NcsParams {
         }
     }
 
-    /// Default mobile-safe preset: exact NCS 4D Perlin sphere + sleek Fluid Edge.
+    /// Default preset: lightweight NCS-Lite sphere + sleek Fluid Edge.
     pub fn fluid_edge() -> Self {
         Self {
             grid_type: 0,
@@ -445,456 +413,11 @@ impl NcsParams {
             displace: [0.32, 0.28, 0.34],
             flow: [0.0, 0.18, 0.0, 0.12],
             max_fps: 60,
-            visualizer_style: 2,
+            visualizer_style: 4,
             color_theme: 0,
             edge_dynamic: true,
             transparent_background: false,
         }
-    }
-
-    /// Exact NCS_Spectrum_GLava classic cobalt sphere (`ncs.glsl` + `ncs/{1,2,3}.frag`).
-    pub fn classic_blue() -> Self {
-        Self {
-            grid_type: 0,
-            particle_density: 0.95,
-            particle_size: 3.0,
-            sphere_radius_ratio: 0.7237,
-            sphere_feather: 0.45,
-            rotation_speed: 0.0,
-            grid_z_layers: 1,
-            grid_z_size: 0.5,
-            form_scale: [2.0, 2.0, 2.0],
-            rotation_angles: [0.0, 0.0, 0.0],
-            rotation_center: [0.0, 0.0, 0.0],
-
-            sphere_strength: 1.0,
-            sphere_center: [0.0, 0.0, 0.0],
-            sphere_scale: [1.0, 1.0, 1.0],
-            outer_clamp_enabled: true,
-
-            // GLava sRGB (0.0118, 0.1412, 0.3412) lifted for crisp linear cobalt/cyan match to NCS_GLAVA.png.
-            color: [0.0020, 0.22, 0.96],
-            opacity: 0.065,
-            opacity_multiplier: 1.0,
-            color_intensity_add_strength: 0.22,
-            color_blend_subtract: true,
-            anti_alias: 5.0,
-            particle_feather: 1.0,
-            color_tracking: false,
-
-            glow_size_ratio: 0.028,
-            glow_size_y_ratio: 0.0,
-            glow_intensity: 0.68,
-            glow_directions: 16.0,
-            glow_quality: 6.0,
-            glow_color: [0.0015, 0.14, 0.88],
-            glow_blend_mode: 0,
-            glow_brightness_offset: 0.5,
-            glow_light_strength: 0.92,
-            glow_mix_alpha: 1.0,
-            glow_offset_angle: 0.0,
-            glow_max_angle: 360.0,
-            glow_color_influence: 1.0,
-            glow_on_top: false,
-            glow_passes: 1,
-            glow_mode: 0,
-
-            radius_audio_multiplier: 0.20,
-            fractal_audio_mixing: 0.50,
-            fractal_audio_multiplier: 8.5,
-            audio_exponent: 1.05,
-            audio_sample_points: default_sample_points(),
-            audio_sample_diffs: default_sample_diffs(),
-
-            audio_gravity: 4.2,
-            audio_average_frames: 5,
-            audio_smooth_factor: 0.025,
-            audio_adjacent_samples: 1,
-            audio_sample_mode: 0,
-            audio_round_formula: 0,
-            audio_hybrid_weight: 0.65,
-            audio_fft_scale: 1.0,
-            audio_fft_cutoff: 0.0,
-
-            octave_multiplier: 0.25,
-            octave_scale: 1.0,
-            complexity: 3,
-            f_scale: 4.6,
-            gamma: 1.0,
-            min_val: -5.0,
-            max_val: 5.0,
-            offset: 0.0,
-            noise_multiplier: 1.0,
-            noise_type: 0,
-            constant_noise_multiplier: 0.02,
-            affect_opacity: 0.0,
-            affect_size: 0.0,
-            noise_loop: false,
-            noise_loop_frames: 200,
-            fractal_dimensions: [1.0, 1.0, 1.0, 1.0],
-            radial_displacement: false,
-            displace: [0.2895, 0.2500, 0.3026],
-            flow: [0.0, 0.22, 0.0, 0.12],
-            max_fps: 60,
-            visualizer_style: 0,
-            color_theme: 0,
-            edge_dynamic: true,
-            transparent_background: false,
-        }
-    }
-
-    /// WayVes `starter-configs/ncs.glsl` (and `advanced-configs/batmobile-wallpaper-extreme/ncs.glsl`).
-    pub fn wayves_default() -> Self {
-        Self {
-            grid_type: 0,
-            particle_density: 0.90,
-            particle_size: 3.0,
-            sphere_radius_ratio: 0.7236,
-            sphere_feather: 0.50,
-            rotation_speed: 0.0,
-            grid_z_layers: 1,
-            grid_z_size: 0.5,
-            form_scale: [2.0, 2.0, 2.0],
-            rotation_angles: [0.0, 0.0, 0.0],
-            rotation_center: [0.0, 0.0, 0.0],
-
-            sphere_strength: 1.0,
-            sphere_center: [0.0, 0.0, 0.0],
-            sphere_scale: [1.0, 1.0, 1.0],
-            outer_clamp_enabled: true,
-
-            // WayVes sRGB (0.0353, 0.5216, 0.9725) -> linear (0.0027, 0.2345, 0.9387).
-            color: [0.0027, 0.2345, 0.9387],
-            opacity: 0.30,
-            opacity_multiplier: 1.0,
-            color_intensity_add_strength: 0.38,
-            color_blend_subtract: false,
-            anti_alias: 8.5,
-            particle_feather: 1.0,
-            color_tracking: false,
-
-            glow_size_ratio: 0.0474, // 18 / 380
-            glow_size_y_ratio: 0.0,
-            glow_intensity: 1.0,
-            glow_directions: 16.0,
-            glow_quality: 6.0,
-            // WayVes glow sRGB (0.0275, 0.0392, 0.6471) -> linear (0.0021, 0.0030, 0.3763).
-            glow_color: [0.0021, 0.0030, 0.3763],
-            glow_blend_mode: 1,
-            glow_brightness_offset: 0.0,
-            glow_light_strength: 0.50,
-            glow_mix_alpha: 1.0,
-            glow_offset_angle: 0.0,
-            glow_max_angle: 360.0,
-            glow_color_influence: 1.0,
-            glow_on_top: false,
-            glow_passes: 1,
-            glow_mode: 1,
-
-            radius_audio_multiplier: 0.26,
-            fractal_audio_mixing: 0.50,
-            fractal_audio_multiplier: 6.4,
-            audio_exponent: 1.02,
-            audio_sample_points: default_sample_points(),
-            audio_sample_diffs: default_sample_diffs(),
-
-            audio_gravity: 4.2,
-            audio_average_frames: 5,
-            audio_smooth_factor: 0.025,
-            audio_adjacent_samples: 1,
-            audio_sample_mode: 0,
-            audio_round_formula: 0,
-            audio_hybrid_weight: 0.65,
-            audio_fft_scale: 1.0,
-            audio_fft_cutoff: 0.0,
-
-            octave_multiplier: 0.25,
-            octave_scale: 1.0,
-            complexity: 3,
-            f_scale: 3.8, // 10 * 380 / 1000
-            gamma: 1.0,
-            min_val: -5.0,
-            max_val: 5.0,
-            offset: 0.0,
-            noise_multiplier: 1.0,
-            noise_type: 0,
-            constant_noise_multiplier: 0.02,
-            affect_opacity: 0.0,
-            affect_size: 0.0,
-            noise_loop: false,
-            noise_loop_frames: 200,
-            fractal_dimensions: [1.0, 1.0, 1.0, 1.0],
-            radial_displacement: false,
-            displace: [0.3884, 0.3358, 0.3753],
-            flow: [0.0, 0.38, 0.0, 0.13],
-            max_fps: 60,
-            visualizer_style: 0,
-            color_theme: 0,
-            edge_dynamic: true,
-            transparent_background: false,
-        }
-    }
-
-    /// WayVes `advanced-configs/batmobile-wallpaper-extreme/ncs_mic.glsl`
-    /// (3D spherical particle cloud with Z-layers, pink neon, and 4 octaves).
-    pub fn wayves_mic() -> Self {
-        Self {
-            grid_type: 1, // Spherical Grid
-            particle_density: 0.42,
-            particle_size: 1.5,
-            sphere_radius_ratio: 0.0,
-            sphere_feather: 0.0,
-            rotation_speed: 0.06,
-            grid_z_layers: 3,
-            grid_z_size: 0.45,
-            form_scale: [3.0, 3.0, 3.0],
-            rotation_angles: [0.0, 0.0, 0.0],
-            rotation_center: [0.0, 0.0, 0.0],
-
-            sphere_strength: 1.0,
-            sphere_center: [0.0, 0.0, 0.0],
-            sphere_scale: [1.0, 1.0, 1.0],
-            outer_clamp_enabled: false,
-
-            // sRGB (1.0, 0.302, 0.6275) -> linear (1.0, 0.0742, 0.3515)
-            color: [1.0, 0.0742, 0.3515],
-            opacity: 0.139,
-            opacity_multiplier: 1.0,
-            color_intensity_add_strength: 0.90,
-            color_blend_subtract: false,
-            anti_alias: 6.0,
-            particle_feather: 0.60,
-            color_tracking: false,
-
-            glow_size_ratio: 0.0184, // 7 / 380
-            glow_size_y_ratio: 0.0,
-            glow_intensity: 0.90,
-            glow_directions: 16.0,
-            glow_quality: 6.0,
-            // sRGB (0.5412, 0.0, 0.4235) -> linear (0.2542, 0.0, 0.1500)
-            glow_color: [0.2542, 0.0, 0.1500],
-            glow_blend_mode: 0,
-            glow_brightness_offset: 0.50,
-            glow_light_strength: 0.92,
-            glow_mix_alpha: 0.0,
-            glow_offset_angle: 0.0,
-            glow_max_angle: 360.0,
-            glow_color_influence: 1.0,
-            glow_on_top: false,
-            glow_passes: 1,
-            glow_mode: 1,
-
-            radius_audio_multiplier: 0.0,
-            fractal_audio_mixing: 0.50,
-            fractal_audio_multiplier: 3.0,
-            audio_exponent: 1.02,
-            audio_sample_points: default_sample_points(),
-            audio_sample_diffs: default_sample_diffs(),
-
-            audio_gravity: 4.2,
-            audio_average_frames: 5,
-            audio_smooth_factor: 0.025,
-            audio_adjacent_samples: 1,
-            audio_sample_mode: 0,
-            audio_round_formula: 0,
-            audio_hybrid_weight: 0.65,
-            audio_fft_scale: 1.0,
-            audio_fft_cutoff: 0.0,
-
-            octave_multiplier: 0.20,
-            octave_scale: 2.0,
-            complexity: 4,
-            f_scale: 6.4,
-            gamma: 1.0,
-            min_val: -5.0,
-            max_val: 5.0,
-            offset: 0.0,
-            noise_multiplier: 1.0,
-            noise_type: 0,
-            constant_noise_multiplier: 0.05,
-            affect_opacity: 0.0,
-            affect_size: 0.0,
-            noise_loop: false,
-            noise_loop_frames: 200,
-            fractal_dimensions: [1.0, 1.0, 1.0, 1.0],
-            radial_displacement: false,
-            displace: [-0.62, 0.36, -0.62],
-            flow: [-0.19, 0.13, 0.19, 0.094],
-            max_fps: 60,
-            visualizer_style: 0,
-            color_theme: 0,
-            edge_dynamic: true,
-            transparent_background: false,
-        }
-    }
-
-    /// WayVes `advanced-configs/WayVes Shell/wayves-shell/center-bar/ncs.glsl`
-    /// (180-grid center-bar sphere rotated 30 deg on Y axis).
-    pub fn wayves_shell() -> Self {
-        Self {
-            grid_type: 0,
-            particle_density: 0.62,
-            particle_size: 3.0,
-            sphere_radius_ratio: 0.73,
-            sphere_feather: 0.50,
-            rotation_speed: 0.0,
-            grid_z_layers: 1,
-            grid_z_size: 0.5,
-            form_scale: [2.0, 2.0, 2.0],
-            rotation_angles: [0.0, 30.0, 0.0], // rotateY(30)
-            rotation_center: [0.0, 0.0, 0.0],
-
-            sphere_strength: 1.0,
-            sphere_center: [0.0, 0.0, 0.0],
-            sphere_scale: [1.0, 1.0, 1.0],
-            outer_clamp_enabled: true,
-
-            color: [0.08, 0.45, 1.0],
-            opacity: 0.15,
-            opacity_multiplier: 1.0,
-            color_intensity_add_strength: 0.40,
-            color_blend_subtract: false,
-            anti_alias: 4.5,
-            particle_feather: 1.0,
-            color_tracking: false,
-
-            glow_size_ratio: 0.0474,
-            glow_size_y_ratio: 0.0,
-            glow_intensity: 0.50,
-            glow_directions: 16.0,
-            glow_quality: 6.0,
-            glow_color: [0.02, 0.1125, 0.25], // core / 4
-            glow_blend_mode: 1,
-            glow_brightness_offset: 0.0,
-            glow_light_strength: 0.50,
-            glow_mix_alpha: 1.0,
-            glow_offset_angle: 0.0,
-            glow_max_angle: 360.0,
-            glow_color_influence: 1.0,
-            glow_on_top: false,
-            glow_passes: 1,
-            glow_mode: 1,
-
-            radius_audio_multiplier: 0.15,
-            fractal_audio_mixing: 0.50,
-            fractal_audio_multiplier: 6.4,
-            audio_exponent: 1.02,
-            audio_sample_points: default_sample_points(),
-            audio_sample_diffs: default_sample_diffs(),
-
-            audio_gravity: 4.2,
-            audio_average_frames: 5,
-            audio_smooth_factor: 0.025,
-            audio_adjacent_samples: 1,
-            audio_sample_mode: 0,
-            audio_round_formula: 0,
-            audio_hybrid_weight: 0.65,
-            audio_fft_scale: 1.0,
-            audio_fft_cutoff: 0.0,
-
-            octave_multiplier: 0.25,
-            octave_scale: 1.0,
-            complexity: 3,
-            f_scale: 3.8,
-            gamma: 1.0,
-            min_val: -5.0,
-            max_val: 5.0,
-            offset: 0.0,
-            noise_multiplier: 1.0,
-            noise_type: 0,
-            constant_noise_multiplier: 0.02,
-            affect_opacity: 0.0,
-            affect_size: 0.0,
-            noise_loop: false,
-            noise_loop_frames: 200,
-            fractal_dimensions: [1.0, 1.0, 1.0, 1.0],
-            radial_displacement: false,
-            displace: [0.3884, 0.3358, 0.3753],
-            flow: [0.0, 0.38, 0.0, 0.18],
-            max_fps: 60,
-            visualizer_style: 0,
-            color_theme: 0,
-            edge_dynamic: true,
-            transparent_background: false,
-        }
-    }
-
-    /// Purple sphere inspired by `NCS_Spectrum_GLava/screenshots/380x380_Purple.png`.
-    pub fn glava_purple() -> Self {
-        let mut p = Self::classic_blue();
-        // sRGB (0.2039, 0.051, 0.4941) lifted cleanly for linear space + crisp violet glow.
-        p.color = [0.14, 0.022, 0.65];
-        p.glow_color = [0.10, 0.014, 0.48];
-        p.opacity = 0.09;
-        p.color_intensity_add_strength = 0.22;
-        p.glow_intensity = 0.72;
-        p.visualizer_style = 0;
-        p
-    }
-
-    /// Crimson sphere inspired by `NCS_Spectrum_GLava/ncs.glsl` (`vec3(1.0, 0.0, 0.298)`).
-    pub fn glava_crimson() -> Self {
-        let mut p = Self::classic_blue();
-        p.color = [1.0, 0.012, 0.095];
-        p.glow_color = [0.68, 0.008, 0.065];
-        p.opacity = 0.18;
-        p.color_intensity_add_strength = 0.24;
-        p.glow_intensity = 0.68;
-        p.visualizer_style = 0;
-        p
-    }
-
-    /// Mobile-tuned Android Neon showcase style: crisp electric cyan/blue sphere + Fluid Edge.
-    pub fn android_style() -> Self {
-        let mut p = Self::fluid_edge();
-        p.particle_density = 0.64;
-        p.particle_size = 2.8;
-        p.sphere_radius_ratio = 0.78;
-        p.color = [0.008, 0.42, 1.0];
-        p.glow_color = [0.004, 0.16, 0.90];
-        p.opacity = 0.22;
-        p.color_intensity_add_strength = 0.34;
-        p.glow_size_ratio = 0.032;
-        p.glow_intensity = 0.95;
-        p.glow_directions = 10.0;
-        p.glow_quality = 3.0;
-        p.complexity = 2;
-        p.f_scale = 4.0;
-        p.displace = [0.34, 0.30, 0.36];
-        p.flow = [0.0, 0.20, 0.0, 0.14];
-        p.radius_audio_multiplier = 0.16;
-        p.outer_clamp_enabled = true;
-        p.max_fps = 60;
-        p.visualizer_style = 2;
-        p
-    }
-
-    /// High-density desktop showcase preset with real color tracking and wide glow.
-    pub fn ultra_sphere() -> Self {
-        let mut p = Self::wayves_default();
-        p.particle_density = 1.05;
-        p.particle_size = 3.0;
-        p.sphere_radius_ratio = 0.76;
-        p.color = [0.012, 0.36, 1.0];
-        p.glow_color = [0.04, 0.14, 1.0];
-        p.opacity = 0.20;
-        p.color_intensity_add_strength = 0.36;
-        p.color_tracking = true;
-        p.glow_size_ratio = 0.042;
-        p.glow_intensity = 1.15;
-        p.glow_directions = 16.0;
-        p.glow_quality = 6.0;
-        p.glow_mode = 0;
-        p.glow_light_strength = 0.92;
-        p.glow_brightness_offset = 0.5;
-        p.outer_clamp_enabled = true;
-        p.f_scale = 4.6;
-        p.complexity = 3;
-        p.rotation_speed = 0.08;
-        p.displace = [0.36, 0.32, 0.40];
-        p.flow = [0.04, 0.24, 0.02, 0.16];
-        p.visualizer_style = 2;
-        p
     }
 
     /// Ultra-low-cost single-pass NCS-style visualizer preset for budget phones and laptops.
@@ -1158,7 +681,11 @@ impl NcsParams {
             ],
             flags: [
                 if self.color_tracking { 1 } else { 0 },
-                self.visualizer_style.min(8),
+                match self.visualizer_style {
+                    0 => 3,
+                    2 => 4,
+                    s => s.min(8),
+                },
                 self.color_theme.min(1),
                 packed_flags,
             ],
@@ -1172,10 +699,8 @@ impl NcsParams {
     }
 }
 
-/// Computes both WayVes `audio.bass` (from `sample_points[0]` / `sample_diffs[0]`)
-/// and the 8-band sorted fractal audio response (`sample_points[1..9]` / `sample_diffs[1..9]`)
-/// matching `NCS_Spectrum_GLava` and `WayVes`'s `setAudio()` sorting network.
-pub fn compute_wayves_audio_ex(
+/// Computes bass radius response and sorted 8-band audio drive.
+pub fn compute_audio_ex(
     spectrum: &[f32],
     fallback_bass: f32,
     mixing: f32,
@@ -1192,13 +717,12 @@ pub fn compute_wayves_audio_ex(
         spectrum[idx.min(last)].clamp(0.0, 1.0)
     };
     let audio_radius = sample(sample_points[0]).max(sample(sample_points[0] + sample_diffs[0]));
-    let fractal = compute_glava_fractal_audio_ex(spectrum, mixing, exponent, sample_points, sample_diffs);
+    let fractal = compute_fractal_audio_ex(spectrum, mixing, exponent, sample_points, sample_diffs);
     (audio_radius, fractal)
 }
 
-/// Computes the 8-band sorted fractal audio response matching `NCS_Spectrum_GLava` and
-/// `WayVes`'s `setAudio()` sorting network once per frame on CPU.
-pub fn compute_glava_fractal_audio_ex(
+/// Computes the 8-band sorted dynamic audio response once per frame on CPU.
+pub fn compute_fractal_audio_ex(
     spectrum: &[f32],
     mixing: f32,
     exponent: f32,
@@ -1237,13 +761,13 @@ pub fn compute_glava_fractal_audio_ex(
     };
     let m = mixing.clamp(0.0, 1.0);
     let sorted_mix = term_a + (term_b - term_a) * m;
-    // Match exact GLava / WayVes setAudio() dynamic contrast without flattening via mean offset.
+    // Keep dynamic contrast between quiet uniform audio and spectral peaks.
     sorted_mix.clamp(0.0, 1.8)
 }
 
-/// Backward-compatible wrapper using default GLava/WayVes 9-point sampling.
-pub fn compute_glava_fractal_audio(spectrum: &[f32], mixing: f32) -> f32 {
-    compute_glava_fractal_audio_ex(
+/// Wrapper using default 9-point sampling.
+pub fn compute_fractal_audio(spectrum: &[f32], mixing: f32) -> f32 {
+    compute_fractal_audio_ex(
         spectrum,
         mixing,
         1.02,
@@ -1252,8 +776,7 @@ pub fn compute_glava_fractal_audio(spectrum: &[f32], mixing: f32) -> f32 {
     )
 }
 
-/// GPU-ready, 16-byte-aligned uniform buffer mirroring `Uniforms` in `shaders/ncs.wgsl`
-/// and `shaders/ncs_lite.wgsl` (368 bytes total).
+/// GPU-ready, 16-byte-aligned uniform buffer mirroring `Uniforms` in `shaders/ncs_lite.wgsl` (368 bytes total).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct NcsUniforms {
@@ -1313,14 +836,6 @@ mod tests {
     fn all_presets_round_trip_json() {
         for preset in [
             PresetId::FluidEdge,
-            PresetId::ClassicBlue,
-            PresetId::WayvesDefault,
-            PresetId::WayvesMic,
-            PresetId::WayvesShell,
-            PresetId::GlavaPurple,
-            PresetId::GlavaCrimson,
-            PresetId::AndroidStyle,
-            PresetId::UltraSphere,
             PresetId::LowEndNcs,
             PresetId::PrismRing,
             PresetId::FluidSim,
@@ -1336,11 +851,10 @@ mod tests {
             assert_eq!(params.grid_z_layers, decoded.grid_z_layers);
             assert_eq!(params.audio_sample_points, decoded.audio_sample_points);
         }
+        assert_eq!(PresetId::FluidEdge.to_params().visualizer_style, 4);
         assert_eq!(PresetId::LowEndNcs.to_params().visualizer_style, 3);
+        assert_eq!(PresetId::PrismRing.to_params().visualizer_style, 5);
         assert_eq!(PresetId::FluidSim.to_params().visualizer_style, 7);
-        assert_eq!(PresetId::WayvesMic.to_params().grid_type, 1);
-        assert_eq!(PresetId::WayvesMic.to_params().grid_z_layers, 3);
-        assert_eq!(PresetId::WayvesShell.to_params().rotation_angles[1], 30.0);
     }
 
     #[test]
@@ -1395,21 +909,21 @@ mod tests {
     }
 
     #[test]
-    fn glava_fractal_audio_handles_silence_and_peaks() {
+    fn fractal_audio_handles_silence_and_peaks() {
         let silent = [0.0f32; 64];
-        assert_eq!(compute_glava_fractal_audio(&silent, 0.5), 0.0);
+        assert_eq!(compute_fractal_audio(&silent, 0.5), 0.0);
         let quiet = [0.15f32; 64];
-        let quiet_val = compute_glava_fractal_audio(&quiet, 0.5);
+        let quiet_val = compute_fractal_audio(&quiet, 0.5);
         let mut loud = [0.35f32; 64];
         loud[50] = 0.95;
         loud[56] = 0.90;
-        let val = compute_glava_fractal_audio(&loud, 0.5);
-        // Flat uniform spectrum cancels out cleanly in GLava/WayVes sorting network.
+        let val = compute_fractal_audio(&loud, 0.5);
+        // Flat uniform spectrum cancels out cleanly in the sorting network.
         assert!(
             quiet_val <= 0.01 && val > 0.10 && val <= 1.8,
             "unexpected fractal audio: quiet={quiet_val}, loud={val}"
         );
-        assert_eq!(compute_glava_fractal_audio(&[], 0.5), 0.0);
+        assert_eq!(compute_fractal_audio(&[], 0.5), 0.0);
     }
 
     #[test]
@@ -1433,15 +947,15 @@ mod tests {
     }
 
     #[test]
-    fn wayves_audio_point0_controls_bass_radius() {
+    fn audio_point0_controls_bass_radius() {
         let mut spec = [0.0f32; 64];
         spec[50] = 0.95; // high band
         let mut pts = default_sample_points();
         let diffs = [0.02f32; 9];
         pts[0] = 0.05; // low band (silent)
-        let (bass_low, _) = compute_wayves_audio_ex(&spec, 0.0, 0.5, 1.02, &pts, &diffs);
+        let (bass_low, _) = compute_audio_ex(&spec, 0.0, 0.5, 1.02, &pts, &diffs);
         pts[0] = 50.0 / 63.0; // high band (loud)
-        let (bass_high, _) = compute_wayves_audio_ex(&spec, 0.0, 0.5, 1.02, &pts, &diffs);
+        let (bass_high, _) = compute_audio_ex(&spec, 0.0, 0.5, 1.02, &pts, &diffs);
         assert!(bass_low < 0.05, "expected near-zero bass when point0 is silent, got {bass_low}");
         assert!(bass_high > 0.9, "expected high bass when point0 targets bin 50, got {bass_high}");
     }

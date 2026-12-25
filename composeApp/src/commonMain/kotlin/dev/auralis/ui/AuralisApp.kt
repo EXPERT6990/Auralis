@@ -114,8 +114,6 @@ internal val AuralisColors = darkColorScheme(
 internal val FpsOptions = listOf(30, 60, 90, 120, 144)
 
 internal val StyleOptions = listOf(
-    0 to "NCS Sphere",
-    2 to "Sphere + Edge",
     3 to "NCS Lite",
     4 to "Lite + Edge",
     5 to "Prism Ring",

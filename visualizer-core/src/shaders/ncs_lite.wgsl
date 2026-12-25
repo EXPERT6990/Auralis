@@ -1,6 +1,6 @@
-// Ultra-low-cost single-pass WGSL shader emulating the iconic NCS folded particle sphere.
-// Zero compute shaders, zero atomics, zero storage buffers, single 512-byte uniform buffer.
-// Runs smoothly on low-end mobile GPUs (GLES 3.0 / WebGL2-class / budget Vulkan) and laptops.
+// Single-pass lightweight WGSL shader for the Auralis NCS-Lite sphere & Fluid Edge.
+// Zero compute shaders, zero atomics, zero storage buffers — single uniform buffer.
+// Runs smoothly on mobile GPUs (GLES 3.0 / WebGL2-class / Vulkan) and desktops.
 
 struct Uniforms {
     resolution: vec2<f32>,
@@ -15,7 +15,7 @@ struct Uniforms {
     glow_extra: vec4<f32>,      // x: brightness_offset, y: mix_alpha, z: fractal_audio_multiplier, w: noise_multiplier
     fractal_cfg: vec4<f32>,     // x: octave_multiplier, y: octave_scale, z: f_scale, w: gamma
     fractal_bounds: vec4<f32>,  // x: min_val, y: max_val, z: offset, w: radial_displacement
-    displace: vec4<f32>,        // xyz: displacement ratios, w: GLava sorted 8-band fractal audio
+    displace: vec4<f32>,        // xyz: displacement ratios, w: sorted 8-band fractal audio
     flow: vec4<f32>,            // xyz: flow speed, w: evolution speed
     form_scale: vec4<f32>,      // xyz: baseForm.scale, w: grid_z_size
     rotation_angles: vec4<f32>, // xyz: Euler angles (deg), w: opacity_multiplier
@@ -101,8 +101,7 @@ fn track_color(base: vec3<f32>, energy: f32, uv: vec2<f32>) -> vec3<f32> {
     return mix(base, accent, shift * (0.25 + 0.30 * energy));
 }
 
-// C2-smooth harmonic wave emulating multi-octave Perlin ribbon folds using every NcsParams field
-// with zero hash lattice lookups and zero derivative kinks.
+// C2-smooth harmonic wave driven by live audio spectrum & NcsParams controls.
 fn silk_wave(theta: f32, t: f32, layer: f32, scale: f32, radial_mode: bool) -> f32 {
     let dx = cos(theta);
     let dy = sin(theta);
@@ -132,7 +131,7 @@ fn silk_wave(theta: f32, t: f32, layer: f32, scale: f32, radial_mode: bool) -> f
     return clamp(raw, u.fractal_bounds.x, u.fractal_bounds.y);
 }
 
-// Resolution-aware anti-aliased dotted mesh evoking Trapcode Form / NCS scattered particles.
+// Resolution-aware anti-aliased dotted mesh overlay inside the sphere.
 fn dot_mesh(p: vec2<f32>, radius: f32, wave_shift: f32, polar_mode: bool, dot_size: f32, feather: f32) -> f32 {
     var grid_uv = vec2<f32>(0.0);
     if (polar_mode) {
@@ -144,7 +143,7 @@ fn dot_mesh(p: vec2<f32>, radius: f32, wave_shift: f32, polar_mode: bool, dot_si
         let circum_cells = max(24.0, round(ring_idx * 4.2));
         grid_uv = vec2<f32>((ang / TWO_PI + 0.5) * circum_cells + wave_shift * 0.7, r_norm * rings - wave_shift * 0.9);
     } else {
-        // Warped flat sheet matches NCS_GLAVA's fine dotted curtains inside the orb.
+        // Warped flat sheet creates fine dotted curtains inside the orb.
         let warped = p * (1.0 + wave_shift * 0.22) + vec2<f32>(wave_shift * 0.08, -wave_shift * 0.06);
         grid_uv = warped * 36.0;
     }
@@ -214,8 +213,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let opp_spec = sample_spectrum_smooth(theta + PI * 0.65);
 
         let bass = u.bass;
-        let glava_fractal = u.displace.w;
-        let audio_mix = mix(glava_fractal, max(glava_fractal, local_spec), u.sphere_cfg.w);
+        let dyn_fractal = u.displace.w;
+        let audio_mix = mix(dyn_fractal, max(dyn_fractal, local_spec), u.sphere_cfg.w);
         let base_r = clamp(u.sphere_cfg.x + bass * u.audio_misc.w, 0.25, 0.94);
 
         let disp_avg = (u.displace.x + u.displace.y + u.displace.z) * 0.3333;
@@ -239,8 +238,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let rim_outer_glow = exp(-max(0.0, rim_dist) / glow_spread) * outer_mask;
         let rim_inner_halo = exp(-max(0.0, -rim_dist) / max(0.016, glow_spread * 0.68)) * 0.30;
 
-        // Sweeping dotted crescent curtains peeling smoothly inward from the rim (matching NCS_GLAVA.png)
-        // rather than forming closed concentric donuts or kinked floating loops.
+        // Sweeping dotted crescent curtains peeling smoothly inward from the rim.
         var curtain_accum = 0.0;
         var caustic_accum = 0.0;
         let inside_mask = smoothstep(r_rim + 0.010, r_rim - 0.010, r);
@@ -274,7 +272,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
                 let ridge_w = 0.006 + 0.009 * feather + 0.003 * lf;
                 let ridge = exp(-abs(d_to_fold) / ridge_w) * (0.32 + 0.68 * smooth_crescent) * smoothstep(0.0, 0.028, depth_in);
 
-                // Resolution-aware anti-aliased dotted fabric matching Trapcode Form.
+                // Resolution-aware anti-aliased dotted fabric.
                 let dots = dot_mesh(
                     pr,
                     r_rim,
@@ -309,10 +307,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let glow_rgb = g_col * ((rim_outer_glow + rim_inner_halo * inside_mask) * glow_strength * 0.62);
 
         if (u.counts.w == 0u) {
-            // 0 = Additive (matches WayVes glow.blendMode = 0)
+            // 0 = Additive
             rgb = core_rgb + glow_rgb;
         } else {
-            // 1 = Overlay / alpha-over (matches WayVes glow.blendMode = 1)
+            // 1 = Overlay / alpha-over
             let above_a = clamp(energy * 0.82, 0.0, 1.0);
             rgb = core_rgb + (1.0 - above_a) * glow_rgb;
         }

@@ -18,14 +18,14 @@ class AppSettingsTest {
             {
               "display_mode": "LYRICS_ONLY",
               "inactive_blur_dp": 6.0,
-              "selected_preset": "CLASSIC_BLUE"
+              "selected_preset": "LOW_END_NCS"
             }
         """.trimIndent()
 
         val decoded = json.decodeFromString<AppSettings>(legacy)
         assertEquals("LYRICS_ONLY", decoded.displayModeName)
         assertEquals(6.0f, decoded.inactiveBlurDp)
-        assertEquals("CLASSIC_BLUE", decoded.selectedPresetName)
+        assertEquals("LOW_END_NCS", decoded.selectedPresetName)
         assertEquals(1.0f, decoded.lyricFontScale)
         assertEquals(0.36f, decoded.scrimOpacity)
         assertEquals(LyricsStyle.LIQUID_CRYSTAL.name, decoded.lyricsStyleName)
@@ -47,7 +47,7 @@ class AppSettingsTest {
     fun roundTripsNewCustomizationAndNamedPresets() {
         val custom = NamedPreset(
             name = "Neon Pulse",
-            params = NcsParams.ultraSphere().copy(maxFps = 120, glowBlendMode = 0),
+            params = NcsParams.prismRing().copy(maxFps = 120, glowBlendMode = 0),
         )
         val original = AppSettings(
             params = NcsParams.fluidEdge(),

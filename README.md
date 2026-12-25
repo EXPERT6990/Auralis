@@ -23,7 +23,9 @@ cargo run --manifest-path visualizer-core/Cargo.toml --bin auralis-preview
 cargo run --manifest-path visualizer-core/Cargo.toml --bin auralis-preview -- --load
 ```
 
-Preview keys: `[1/2/3]` Preset · `[Up/Down]` Density · `[Left/Right]` Glow · `[G]` Grid · `[R]` Radial/XYZ · `[C]` ColorTrack · `[M]` Live/Demo audio · `[S]` Save preset JSON · `[Esc]` Quit.
+Preview keys: `[1]` Fluid Edge · `[2]` NCS Lite · `[3]` Prism Ring · `[4]` Fluid Sim · `[Up/Down]` Density · `[Left/Right]` Glow · `[G]` Grid · `[R]` Radial/XYZ · `[C]` Palette Alt · `[M]` Live/Demo audio · `[S]` Save preset JSON · `[Esc]` Quit.
+
+> **Branch note (`AndroidRelease`):** This branch ships the clean release edition with lightweight single-pass visualizers only (**NCS Lite**, **Fluid Edge**, **Prism Ring**, and **Navier-Stokes Fluid Sim**) — the full-atomic NCS shader and all third-party shader presets/credits live only on `main`.
 
 ### Android APK (`arm64-v8a`)
 ```bash

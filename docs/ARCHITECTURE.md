@@ -6,8 +6,7 @@ Last verified against the live codebase. Keep this file synchronized whenever fi
 
 ```text
 Auralis/
-├── LICENSE                          # GNU GPL v3.0 (required for adapted WayVes / GLava shader code)
-├── THIRD_PARTY_NOTICES.md           # WayVes (GPL-3.0-only), GLava (GPL-3.0), webgl-noise (MIT) notices
+├── LICENSE                          # Repository license
 ├── AGENTS.md                        # Canonical rules for all coding agents
 ├── CLAUDE.md                        # Pointer -> AGENTS.md
 ├── GEMINI.md                        # Pointer -> AGENTS.md
@@ -29,14 +28,13 @@ Auralis/
 │       ├── audio_capture.rs         # Linux PipeWire/PulseAudio monitor via `parec -d @DEFAULT_MONITOR@`
 │       ├── pipeline.rs              # VisualizerPipeline trait
 │       ├── pipelines/
-│       │   ├── mod.rs               # VisualizerRouter switching NcsPipeline (0..=4) <-> PrismRingPipeline (5..=6) <-> FluidPipeline (7..=8)
-│       │   ├── ncs.rs               # NcsPipeline (clear + atomic scatter + resolve/glow, plus Lite fallback)
+│       │   ├── mod.rs               # VisualizerRouter switching NcsPipeline (1,3,4) <-> PrismRingPipeline (5..=6) <-> FluidPipeline (7..=8)
+│       │   ├── ncs.rs               # Single-pass NcsPipeline (shaders/ncs_lite.wgsl only — zero compute/atomics)
 │       │   ├── prism.rs             # Dedicated PrismRingPipeline (iridescent orbital halo, zero compute/atomics)
 │       │   └── fluid.rs             # Music-reactive Eulerian Navier-Stokes FluidPipeline (ping-pong Rgba16Float fragment passes)
 │       ├── shaders/
-│       │   ├── ncs.wgsl             # Exact 3-pass atomic WGSL (4D periodic Perlin pnoise, real color tracking, multi-pass GLava/WayVes glow)
-│       │   ├── ncs_lite.wgsl        # Ultra-low-cost single-pass WGSL NCS sphere (zero compute/atomics, 624B uniform)
-│       │   ├── prism_ring.wgsl      # Dedicated holographic orbital ring shader (DiscordStyle inspiration, no logo)
+│       │   ├── ncs_lite.wgsl        # Lightweight single-pass WGSL NCS-Lite sphere & Fluid Edge
+│       │   ├── prism_ring.wgsl      # Dedicated holographic orbital ring shader
 │       │   └── fluid.wgsl           # Pure fragment-pass Navier-Stokes fluid simulation (splat/curl/vorticity/pressure/advect/composite)
 │       ├── renderer.rs              # Desktop winit/wgpu renderer (`cfg(feature = "preview")`)
 │       ├── offscreen.rs             # Headless offscreen wgpu renderer -> RGBA bytes (Desktop JNA embed)
@@ -116,13 +114,11 @@ Auralis/
 Shared between Rust (`NcsParams` in `visualizer-core/src/params.rs`) and Kotlin (`NcsParams` in `core/.../VisualizerParams.kt`).
 - Keys are **`snake_case`** (`particle_density`, `sphere_radius_ratio`, `glow_intensity`, `radial_displacement`, `max_fps`, etc.).
 - `max_fps` defaults to `60` (`0` = uncapped) with `#[serde(default = "default_max_fps")]`.
-- `visualizer_style` defaults to `2` (`0` = NCS Sphere, `1` = Fluid Edge, `2` = Sphere + Fluid Edge, `3` = NCS Lite single-pass low-end, `4` = NCS Lite + Fluid Edge, `5` = Prism Ring iridescent orbital halo, `6` = Prism + Fluid Edge, `7` = Fluid Sim Navier-Stokes, `8` = Fluid Sim + Fluid Edge) with `#[serde(default = "default_visualizer_style")]`. Fresh Android installs default to `NCS Lite` (`PresetId.LOW_END_NCS`, style `3`).
-- `PresetId` variants (12 total): `fluid_edge` (default), `classic_blue` (`Classic Blue (GLava)`), `wayves_default` (`WayVes Default`), `wayves_mic` (`WayVes Pink Mic`), `wayves_shell` (`WayVes Shell`), `glava_purple` (`GLava Purple`), `glava_crimson` (`GLava Crimson`), `android_style` (`Android Neon`), `ultra_sphere` (`Ultra Sphere`), `low_end_ncs` (`NCS Lite`), `prism_ring` (`Prism Ring`), `fluid_sim` (`Fluid Sim`).
-- `transparent_background` defaults to `false` (`#[serde(default)]`, `flags.w & 32u` in `ncs.wgsl`/`ncs_lite.wgsl`, `counts.w & 2u` in `prism_ring.wgsl`, `flags.w & 2u` in `fluid.wgsl`). Emits premultiplied RGBA so custom `Image/GIF`, `Dynamic Shader`, or `Solid Color` backgrounds render directly beneath the live visualizer (Skia `ColorAlphaType.PREMUL` on Desktop, translucent `TextureView` on Android).
-- Full GLava + WayVes uniform parity (`#[serde(default)]` backward-compatible): `grid_type` (`0`=Rect Sheet, `1`=Spherical Grid, `2`=Polar Rings), `grid_z_layers`, `grid_z_size`, `form_scale`, `rotation_angles`, `rotation_center`, `sphere_strength`, `sphere_center`, `sphere_scale`, `outer_clamp_enabled`, `opacity_multiplier`, `color_blend_subtract`, `color_tracking` (real atomic RGBA buffer lazily allocated), `glow_size_y_ratio`, `glow_offset_angle`, `glow_max_angle`, `glow_color_influence`, `glow_on_top`, `glow_passes` (`1..3`), `glow_blend_mode` (`0`=Additive, `1`=Overlay across GLava, WayVes, and Lite shaders), `glow_mode` (`0`=GLava `dist + dist/pow(len, p)`, `1`=WayVes `glowLightVal`), `audio_exponent`, `audio_sample_points[9]`, `audio_sample_diffs[9]` (Point 0/Δ0 drives bass radius pulse; Points 1–8/Δ1–8 feed the 8-band sorted fractal response), `noise_type` (`0`=normal, `1`=abs ridged), `constant_noise_multiplier`, `affect_opacity`, `affect_size`, `noise_loop`, `noise_loop_frames`, `fractal_dimensions[4]`, plus WayVes host Audio DSP settings (`audio_gravity`, `audio_average_frames`, `audio_smooth_factor`, `audio_adjacent_samples`, `audio_sample_mode`, `audio_round_formula`, `audio_hybrid_weight`, `audio_fft_scale`, `audio_fft_cutoff`).
-- `NcsUniforms` is 368 bytes (16-byte aligned; `NcsLiteUniforms` is 624 bytes). `NcsUniforms.bass` carries `audio_radius` from `audio_sample_points[0]`/`diffs[0]` and `NcsUniforms.displace[3]` carries the CPU-computed 8-band sorted fractal audio response (`compute_wayves_audio_ex`).
-- `color_theme` defaults to `0` (`0` = Custom / Default, `1` = Google Theme dynamic rainbow) with `#[serde(default)]` and maps to `NcsUniforms.flags[2]`.
-- `edge_dynamic` defaults to `true` (`flags.w & 16u` in both `ncs.wgsl` and `ncs_lite.wgsl`), smoothly rotating an asymmetric 12-band FFT wave around the Fluid Edge perimeter (`false` = uniform pulse).
+- `visualizer_style` defaults to `4` (`1` = Fluid Edge, `3` = NCS Lite, `4` = NCS Lite + Fluid Edge, `5` = Prism Ring, `6` = Prism + Fluid Edge, `7` = Fluid Sim Navier-Stokes, `8` = Fluid Sim + Fluid Edge). Legacy `0`/`2` remap to `3`/`4`. Fresh Android installs default to `NCS Lite` (`PresetId.LOW_END_NCS`, style `3`).
+- `PresetId` variants (4 total): `fluid_edge` (default, `style = 4`), `low_end_ncs` (`NCS Lite`, `style = 3`), `prism_ring` (`Prism Ring`, `style = 5`), `fluid_sim` (`Fluid Sim`, `style = 7`).
+- `transparent_background` defaults to `false` (`#[serde(default)]`, `flags.w & 32u` in `ncs_lite.wgsl`, `counts.w & 2u` in `prism_ring.wgsl`, `flags.w & 2u` in `fluid.wgsl`). Emits premultiplied RGBA so custom `Image/GIF`, `Dynamic Shader`, or `Solid Color` backgrounds render directly beneath the live visualizer (Skia `ColorAlphaType.PREMUL` on Desktop, translucent `TextureView` on Android).
+- Legacy JSON keys are preserved with `#[serde(default)]` for backward compatibility; `NcsUniforms` is 368 bytes (16-byte aligned; `NcsLiteUniforms` is 624 bytes). `NcsUniforms.bass` carries `audio_radius` and `NcsUniforms.displace[3]` carries the CPU-computed 8-band sorted audio response (`compute_audio_ex`).
+- `edge_dynamic` defaults to `true` (`flags.w & 16u` in `ncs_lite.wgsl`), smoothly rotating an asymmetric 12-band FFT wave around the Fluid Edge perimeter (`false` = uniform pulse).
 - `color` and `glow_color` are **linear-space RGB** `[f32; 3]`.
 - Spatial values (`sphere_radius_ratio`, `glow_size_ratio`, `displace`) are ratios of `min(viewport.x, viewport.y) * 0.5`.
 - On Desktop, Compose writes `preset.json` and `auralis-preview --preset <path>` hot-reloads on mtime change (~250 ms).
@@ -168,7 +164,7 @@ Queries all 3 in parallel and picks the highest-resolution sync available:
 ## Solved Platform Quirks (do not regress)
 
 - **SimpMusic Linux MPRIS (`selemba1000`) always returns `Position = 0`:** `LinuxMprisMediaBridge` detects stuck `Position = 0` while `isPlaying == true` and keeps a local monotonic elapsed anchor instead of resetting to `0` on every poll. Compose shows a warning hint, manual nudge (`-2s/-0.5s/0s/+0.5s/+2s`), and click-any-line-to-sync.
-- **GLava resize-to-square bug:** Prevented by computing all coordinates and glow radii relative to `min(viewport.x, viewport.y) * 0.5`.
+- **Aspect-uniform scaling:** Prevented resize distortion by computing all coordinates and glow radii relative to `min(viewport.x, viewport.y) * 0.5`.
 - **Uncapped 2000+ FPS preview spin:** Fixed with `max_fps` (default `60`) paced via `ControlFlow::WaitUntil` on desktop and `thread::sleep` on Android.
 - **Android `compileSdk` requirement:** `androidx.core:core-ktx:1.19.1` requires `compileSdk 37.2` (not `35`). `minSdk` stays `26` and `targetSdk` stays `35`.
 - **Android 14/15 (`targetSdk 35`) FGS type requirement:** Every foreground service MUST declare `android:foregroundServiceType` in `AndroidManifest.xml` AND pass the matching `ServiceInfo.FOREGROUND_SERVICE_TYPE_*` flag to `startForeground()` (`FluidEdgeOverlayService` uses `specialUse` with `FOREGROUND_SERVICE_SPECIAL_USE`).

@@ -57,26 +57,18 @@ import kotlin.math.roundToInt
 internal fun VisualizerSettingsTab(state: AuralisSettingsState) {
     val isPrismStyle = state.params.visualizerStyle == 5 || state.params.visualizerStyle == 6
     val isFluidStyle = state.params.visualizerStyle == 7 || state.params.visualizerStyle == 8
-    val hasSphere = state.params.visualizerStyle != 1 && !isPrismStyle && !isFluidStyle
+    val hasSphere = state.params.visualizerStyle == 3 || state.params.visualizerStyle == 4
     val hasEdge = state.params.visualizerStyle == 1 ||
-        state.params.visualizerStyle == 2 ||
         state.params.visualizerStyle == 4 ||
         state.params.visualizerStyle == 6 ||
         state.params.visualizerStyle == 8
-    val isLiteStyle = state.params.visualizerStyle == 1 ||
-        state.params.visualizerStyle == 3 ||
-        state.params.visualizerStyle == 4 ||
-        isPrismStyle ||
-        isFluidStyle
     val styleSummary = when (state.params.visualizerStyle) {
-        0 -> "Full GPU atomic particle sphere (highest visual fidelity, matches NCS GLava)."
-        1 -> "Smooth rounded edge-only glow — sphere controls disabled, lowest GPU use."
-        2 -> "Full GPU atomic particle sphere combined with rounded Fluid Edge glow."
-        3 -> "Single-pass NCS-style sphere — zero compute/atomics (~4x faster, ideal for low-end devices)."
-        4 -> "Single-pass NCS-style sphere + rounded Fluid Edge glow (zero compute/atomics)."
-        5 -> "Dedicated single-pass holographic orbital ring (prism_ring.wgsl) — iridescent soap-film rim, sweeping plasma arcs & diamond sparkles."
-        6 -> "Dedicated holographic orbital ring (prism_ring.wgsl) + rounded Fluid Edge glow."
-        7 -> "Music-reactive Eulerian Navier-Stokes fluid simulation (fluid.wgsl) — incompressible swirling ink plumes driven purely by FFT beats."
+        1 -> "Smooth rounded edge-only glow — lowest GPU use."
+        3 -> "Single-pass lightweight NCS-Lite sphere — zero compute/atomics."
+        4 -> "Single-pass NCS-Lite sphere + rounded Fluid Edge glow."
+        5 -> "Holographic orbital ring (prism_ring.wgsl) — iridescent soap-film rim, plasma arcs & sparkles."
+        6 -> "Holographic orbital ring (prism_ring.wgsl) + rounded Fluid Edge glow."
+        7 -> "Music-reactive Eulerian Navier-Stokes fluid simulation (fluid.wgsl) — swirling ink plumes driven purely by FFT beats."
         else -> "Music-reactive Navier-Stokes fluid simulation (fluid.wgsl) + rounded Fluid Edge glow."
     }
 
@@ -107,9 +99,9 @@ internal fun VisualizerSettingsTab(state: AuralisSettingsState) {
 
     when (state.activeVizSection) {
         VisualizerSection.PRESETS -> VisualizerPresetsSection(state, hasEdge, styleSummary)
-        VisualizerSection.COLOR_GLOW -> VisualizerColorGlowSection(state, hasSphere, hasEdge, isLiteStyle)
-        VisualizerSection.SPHERE_GRID -> VisualizerSphereGridSection(state, isLiteStyle)
-        VisualizerSection.MOTION_AUDIO -> VisualizerMotionAudioSection(state, isLiteStyle)
+        VisualizerSection.COLOR_GLOW -> VisualizerColorGlowSection(state, hasSphere, hasEdge)
+        VisualizerSection.SPHERE_GRID -> VisualizerSphereGridSection(state)
+        VisualizerSection.MOTION_AUDIO -> VisualizerMotionAudioSection(state)
         VisualizerSection.AUDIO_DSP -> VisualizerAudioDspSection(state)
     }
 }
@@ -209,7 +201,7 @@ private fun VisualizerPresetsSection(
         )
     }
 
-    Text("Built-in Presets (Auralis, WayVes & GLava)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+    Text("Built-in Presets", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -379,7 +371,6 @@ private fun VisualizerColorGlowSection(
     state: AuralisSettingsState,
     hasSphere: Boolean,
     hasEdge: Boolean,
-    isLiteStyle: Boolean,
 ) {
     Text("Core Color", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
     if (state.isGoogleTheme) {
@@ -467,12 +458,6 @@ private fun VisualizerColorGlowSection(
     ParamSlider("Opacity", state.params.opacity, 0.01f..0.99f) {
         state.updateParams(state.params.copy(opacity = it))
     }
-    LabeledSlider(
-        label = "Opacity Multiplier: ${((state.params.opacityMultiplier * 100).roundToInt()) / 100.0}",
-        value = state.params.opacityMultiplier,
-        range = 0.0f..3.0f,
-        onChange = { state.updateParams(state.params.copy(opacityMultiplier = it)) },
-    )
     ParamSlider("Overlap Strength", state.params.colorIntensityAddStrength, 0.0f..2.0f) {
         state.updateParams(state.params.copy(colorIntensityAddStrength = it))
     }
@@ -480,16 +465,10 @@ private fun VisualizerColorGlowSection(
         state.updateParams(state.params.copy(glowIntensity = it))
     }
     LabeledSlider(
-        label = "Glow Size X: ${(state.params.glowSizeRatio * 1000).roundToInt() / 10.0}%",
+        label = "Glow Size: ${(state.params.glowSizeRatio * 1000).roundToInt() / 10.0}%",
         value = state.params.glowSizeRatio,
         range = 0.0f..0.15f,
         onChange = { state.updateParams(state.params.copy(glowSizeRatio = it)) },
-    )
-    LabeledSlider(
-        label = "Glow Size Y (0=Match X): ${(state.params.glowSizeYRatio * 1000).roundToInt() / 10.0}%",
-        value = state.params.glowSizeYRatio,
-        range = 0.0f..0.15f,
-        onChange = { state.updateParams(state.params.copy(glowSizeYRatio = it)) },
     )
     LabeledSlider(
         label = "Glow Light Strength: ${((state.params.glowLightStrength * 100).roundToInt()) / 100.0}",
@@ -497,58 +476,8 @@ private fun VisualizerColorGlowSection(
         range = 0.0f..2.0f,
         onChange = { state.updateParams(state.params.copy(glowLightStrength = it)) },
     )
-    LabeledSlider(
-        label = "Glow Power / Offset: ${((state.params.glowBrightnessOffset * 100).roundToInt()) / 100.0}",
-        value = state.params.glowBrightnessOffset,
-        range = 0.0f..2.0f,
-        onChange = { state.updateParams(state.params.copy(glowBrightnessOffset = it)) },
-    )
     ParamSlider("Glow Mix Alpha", state.params.glowMixAlpha, 0.0f..1.0f) {
         state.updateParams(state.params.copy(glowMixAlpha = it))
-    }
-    if (!isLiteStyle) {
-        LabeledSlider(
-            label = "Glow Color Influence: ${((state.params.glowColorInfluence * 100).roundToInt()) / 100.0}",
-            value = state.params.glowColorInfluence,
-            range = 0.0f..1.0f,
-            onChange = { state.updateParams(state.params.copy(glowColorInfluence = it)) },
-        )
-        LabeledSlider(
-            label = "Glow Directions (Full): ${state.params.glowDirections.roundToInt()}",
-            value = state.params.glowDirections,
-            range = 4f..32f,
-            onChange = { state.updateParams(state.params.copy(glowDirections = it.roundToInt().toFloat())) },
-        )
-        LabeledSlider(
-            label = "Glow Quality (Full): ${state.params.glowQuality.roundToInt()}",
-            value = state.params.glowQuality,
-            range = 1f..10f,
-            onChange = { state.updateParams(state.params.copy(glowQuality = it.roundToInt().toFloat())) },
-        )
-        LabeledSlider(
-            label = "Glow Passes (Full): ${state.params.glowPasses}",
-            value = state.params.glowPasses.toFloat(),
-            range = 1f..3f,
-            onChange = { state.updateParams(state.params.copy(glowPasses = it.roundToInt())) },
-        )
-        LabeledSlider(
-            label = "Glow Offset Angle: ${state.params.glowOffsetAngle.roundToInt()}°",
-            value = state.params.glowOffsetAngle,
-            range = 0f..360f,
-            onChange = { state.updateParams(state.params.copy(glowOffsetAngle = it)) },
-        )
-        LabeledSlider(
-            label = "Glow Max Angle: ${state.params.glowMaxAngle.roundToInt()}°",
-            value = state.params.glowMaxAngle,
-            range = 15f..360f,
-            onChange = { state.updateParams(state.params.copy(glowMaxAngle = it)) },
-        )
-    } else {
-        Text(
-            text = "Multi-tap glow directions, quality, passes & sweep angles apply in Full Atomic modes.",
-            style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF94A3B8),
-        )
     }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -579,49 +508,19 @@ private fun VisualizerColorGlowSection(
             }) {
                 Text(if (state.params.glowBlendMode == 0) "Glow: Additive" else "Glow: Overlay", fontSize = 11.sp)
             }
-            OutlinedButton(onClick = {
-                state.updateParams(state.params.copy(glowMode = if (state.params.glowMode == 0) 1 else 0))
-            }) {
-                Text(if (state.params.glowMode == 0) "Tone: GLava" else "Tone: WayVes", fontSize = 11.sp)
-            }
-            OutlinedButton(onClick = {
-                state.updateParams(state.params.copy(glowOnTop = !state.params.glowOnTop))
-            }) {
-                Text(if (state.params.glowOnTop) "Glow On Top: ON" else "Glow On Top: OFF", fontSize = 11.sp)
-            }
-            OutlinedButton(onClick = {
-                state.updateParams(state.params.copy(colorBlendSubtract = !state.params.colorBlendSubtract))
-            }) {
-                Text(if (state.params.colorBlendSubtract) "Overlap: GLava (-cAS)" else "Overlap: WayVes", fontSize = 11.sp)
-            }
-            OutlinedButton(onClick = {
-                state.updateParams(state.params.copy(colorTracking = !state.params.colorTracking))
-            }) {
-                Text(if (state.params.colorTracking) "ColorTrack: ON" else "ColorTrack: OFF", fontSize = 11.sp)
-            }
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VisualizerSphereGridSection(
-    state: AuralisSettingsState,
-    isLiteStyle: Boolean,
-) {
-    Text("Base Form & Grid", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-    if (state.params.visualizerStyle == 1) {
-        Text(
-            text = "Fluid Edge mode renders border glow only — switch to NCS Sphere or NCS Lite to see sphere and particle changes.",
-            style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF94A3B8),
-        )
-    }
+private fun VisualizerSphereGridSection(state: AuralisSettingsState) {
+    Text("Mesh Pattern & Sphere", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        listOf(0 to "Rect Sheet", 1 to "Spherical", 2 to "Polar Rings").forEach { (id, label) ->
+        listOf(0 to "Mesh Sheet", 1 to "Polar Rings").forEach { (id, label) ->
             val active = state.params.gridType == id
             if (active) {
                 Button(
@@ -636,96 +535,21 @@ private fun VisualizerSphereGridSection(
                 ) { Text(label, fontSize = 11.sp) }
             }
         }
-        OutlinedButton(onClick = {
-            state.updateParams(state.params.copy(outerClampEnabled = !state.params.outerClampEnabled))
-        }) {
-            Text(if (state.params.outerClampEnabled) "Outer Clamp: ON" else "Outer Clamp: OFF", fontSize = 11.sp)
-        }
     }
-    if (!isLiteStyle) {
-        ParamSlider("Particle Density (Full)", state.params.particleDensity, 0.15f..2.2f) {
-            state.updateParams(state.params.copy(particleDensity = it))
-        }
-        LabeledSlider(
-            label = "Z Grid Layers (Full): ${state.params.gridZLayers}",
-            value = state.params.gridZLayers.toFloat(),
-            range = 1f..8f,
-            onChange = { state.updateParams(state.params.copy(gridZLayers = it.roundToInt())) },
-        )
-        LabeledSlider(
-            label = "Z Span: ${((state.params.gridZSize * 100).roundToInt()) / 100.0}",
-            value = state.params.gridZSize,
-            range = 0.05f..2.0f,
-            onChange = { state.updateParams(state.params.copy(gridZSize = it)) },
-        )
-    }
-    val fsX = state.params.formScale.getOrElse(0) { 2.0f }
-    val fsY = state.params.formScale.getOrElse(1) { 2.0f }
-    val fsZ = state.params.formScale.getOrElse(2) { 2.0f }
     LabeledSlider(
-        label = "Form Scale X: ${((fsX * 100).roundToInt()) / 100.0}",
-        value = fsX,
-        range = 0.5f..4.5f,
-        onChange = { state.updateParams(state.params.copy(formScale = listOf(it, fsY, fsZ))) },
-    )
-    LabeledSlider(
-        label = "Form Scale Y: ${((fsY * 100).roundToInt()) / 100.0}",
-        value = fsY,
-        range = 0.5f..4.5f,
-        onChange = { state.updateParams(state.params.copy(formScale = listOf(fsX, it, fsZ))) },
-    )
-    LabeledSlider(
-        label = "Form Scale Z: ${((fsZ * 100).roundToInt()) / 100.0}",
-        value = fsZ,
-        range = 0.5f..4.5f,
-        onChange = { state.updateParams(state.params.copy(formScale = listOf(fsX, fsY, it))) },
-    )
-    LabeledSlider(
-        label = "Particle Size: ${(state.params.particleSize * 10).roundToInt() / 10.0}",
+        label = "Dot Size: ${(state.params.particleSize * 10).roundToInt() / 10.0}",
         value = state.params.particleSize,
         range = 0.5f..8.0f,
         onChange = { state.updateParams(state.params.copy(particleSize = it)) },
     )
-    ParamSlider("Particle Feather", state.params.particleFeather, 0.0f..2.0f) {
+    ParamSlider("Dot Feather", state.params.particleFeather, 0.0f..2.0f) {
         state.updateParams(state.params.copy(particleFeather = it))
     }
-
-    Text("Sphere Boundary", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-    ParamSlider("Sphere Radius", state.params.sphereRadiusRatio, 0.0f..1.25f) {
+    ParamSlider("Sphere Radius", state.params.sphereRadiusRatio, 0.25f..1.10f) {
         state.updateParams(state.params.copy(sphereRadiusRatio = it))
     }
-    ParamSlider("Sphere Feather", state.params.sphereFeather, 0.0f..1.0f) {
+    ParamSlider("Sphere Feather", state.params.sphereFeather, 0.08f..0.95f) {
         state.updateParams(state.params.copy(sphereFeather = it))
-    }
-    LabeledSlider(
-        label = "Sphere Strength: ${((state.params.sphereStrength * 100).roundToInt()) / 100.0}",
-        value = state.params.sphereStrength,
-        range = -1.5f..2.5f,
-        onChange = { state.updateParams(state.params.copy(sphereStrength = it)) },
-    )
-    val scX = state.params.sphereCenter.getOrElse(0) { 0f }
-    val scY = state.params.sphereCenter.getOrElse(1) { 0f }
-    val scZ = state.params.sphereCenter.getOrElse(2) { 0f }
-    LabeledSlider("Sphere Center X: ${((scX * 100).roundToInt()) / 100.0}", scX, -0.8f..0.8f) {
-        state.updateParams(state.params.copy(sphereCenter = listOf(it, scY, scZ)))
-    }
-    LabeledSlider("Sphere Center Y: ${((scY * 100).roundToInt()) / 100.0}", scY, -0.8f..0.8f) {
-        state.updateParams(state.params.copy(sphereCenter = listOf(scX, it, scZ)))
-    }
-    LabeledSlider("Sphere Center Z: ${((scZ * 100).roundToInt()) / 100.0}", scZ, -0.8f..0.8f) {
-        state.updateParams(state.params.copy(sphereCenter = listOf(scX, scY, it)))
-    }
-    val ssX = state.params.sphereScale.getOrElse(0) { 1f }
-    val ssY = state.params.sphereScale.getOrElse(1) { 1f }
-    val ssZ = state.params.sphereScale.getOrElse(2) { 1f }
-    LabeledSlider("Sphere Scale X: ${((ssX * 100).roundToInt()) / 100.0}", ssX, -1.0f..2.0f) {
-        state.updateParams(state.params.copy(sphereScale = listOf(it, ssY, ssZ)))
-    }
-    LabeledSlider("Sphere Scale Y: ${((ssY * 100).roundToInt()) / 100.0}", ssY, -1.0f..2.0f) {
-        state.updateParams(state.params.copy(sphereScale = listOf(ssX, it, ssZ)))
-    }
-    LabeledSlider("Sphere Scale Z: ${((ssZ * 100).roundToInt()) / 100.0}", ssZ, -1.0f..2.0f) {
-        state.updateParams(state.params.copy(sphereScale = listOf(ssX, ssY, it)))
     }
     LabeledSlider(
         label = "Edge Anti-Alias: ${(state.params.antiAlias * 10).roundToInt() / 10.0}",
@@ -733,47 +557,18 @@ private fun VisualizerSphereGridSection(
         range = 0.5f..16.0f,
         onChange = { state.updateParams(state.params.copy(antiAlias = it)) },
     )
-
-    Text("3D Rotation & Pivot", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
     LabeledSlider(
         label = "Spin Speed: ${((state.params.rotationSpeed * 100).roundToInt()) / 100.0}",
         value = state.params.rotationSpeed,
         range = -1.5f..1.5f,
         onChange = { state.updateParams(state.params.copy(rotationSpeed = it)) },
     )
-    val rX = state.params.rotationAngles.getOrElse(0) { 0f }
-    val rY = state.params.rotationAngles.getOrElse(1) { 0f }
-    val rZ = state.params.rotationAngles.getOrElse(2) { 0f }
-    LabeledSlider("Rotate X: ${rX.roundToInt()}°", rX, -180f..180f) {
-        state.updateParams(state.params.copy(rotationAngles = listOf(it, rY, rZ)))
-    }
-    LabeledSlider("Rotate Y: ${rY.roundToInt()}°", rY, -180f..180f) {
-        state.updateParams(state.params.copy(rotationAngles = listOf(rX, it, rZ)))
-    }
-    LabeledSlider("Rotate Z: ${rZ.roundToInt()}°", rZ, -180f..180f) {
-        state.updateParams(state.params.copy(rotationAngles = listOf(rX, rY, it)))
-    }
-    val rcX = state.params.rotationCenter.getOrElse(0) { 0f }
-    val rcY = state.params.rotationCenter.getOrElse(1) { 0f }
-    val rcZ = state.params.rotationCenter.getOrElse(2) { 0f }
-    LabeledSlider("Pivot X: ${((rcX * 100).roundToInt()) / 100.0}", rcX, -0.8f..0.8f) {
-        state.updateParams(state.params.copy(rotationCenter = listOf(it, rcY, rcZ)))
-    }
-    LabeledSlider("Pivot Y: ${((rcY * 100).roundToInt()) / 100.0}", rcY, -0.8f..0.8f) {
-        state.updateParams(state.params.copy(rotationCenter = listOf(rcX, it, rcZ)))
-    }
-    LabeledSlider("Pivot Z: ${((rcZ * 100).roundToInt()) / 100.0}", rcZ, -0.8f..0.8f) {
-        state.updateParams(state.params.copy(rotationCenter = listOf(rcX, rcY, it)))
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VisualizerMotionAudioSection(
-    state: AuralisSettingsState,
-    isLiteStyle: Boolean,
-) {
-    Text("Fractal Field (WayVes & GLava)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+private fun VisualizerMotionAudioSection(state: AuralisSettingsState) {
+    Text("Wave Field & Motion", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -786,52 +581,47 @@ private fun VisualizerMotionAudioSection(
         OutlinedButton(onClick = {
             state.updateParams(state.params.copy(noiseType = if (state.params.noiseType == 0) 1 else 0))
         }) {
-            Text(if (state.params.noiseType == 0) "Noise: Normal" else "Noise: Abs Ridged", fontSize = 11.sp)
-        }
-        OutlinedButton(onClick = {
-            state.updateParams(state.params.copy(noiseLoop = !state.params.noiseLoop))
-        }) {
-            Text(if (state.params.noiseLoop) "Periodic Loop: ON" else "Periodic Loop: OFF", fontSize = 11.sp)
+            Text(if (state.params.noiseType == 0) "Wave: Normal" else "Wave: Ridged", fontSize = 11.sp)
         }
     }
     LabeledSlider(
-        label = "Complexity (Octaves / Layers): ${state.params.complexity}",
-        value = state.params.complexity.toFloat(),
-        range = 1f..6f,
+        label = "Layers: ${state.params.complexity.coerceIn(1, 4)}",
+        value = state.params.complexity.coerceIn(1, 4).toFloat(),
+        range = 1f..4f,
         onChange = { state.updateParams(state.params.copy(complexity = it.roundToInt())) },
     )
     LabeledSlider(
-        label = "Fractal Scale: ${(state.params.fScale * 100).roundToInt() / 100.0}",
+        label = "Wave Scale: ${(state.params.fScale * 100).roundToInt() / 100.0}",
         value = state.params.fScale,
-        range = 0.2f..18.0f,
+        range = 0.2f..10.0f,
         onChange = { state.updateParams(state.params.copy(fScale = it)) },
     )
-    ParamSlider("Octave Detail", state.params.octaveMultiplier, 0.01f..0.90f) {
+    ParamSlider("Octave Detail", state.params.octaveMultiplier, 0.05f..0.85f) {
         state.updateParams(state.params.copy(octaveMultiplier = it))
     }
     LabeledSlider(
         label = "Octave Scale: ${(state.params.octaveScale * 100).roundToInt() / 100.0}",
         value = state.params.octaveScale,
-        range = 0.4f..2.8f,
+        range = 0.6f..2.5f,
         onChange = { state.updateParams(state.params.copy(octaveScale = it)) },
     )
     LabeledSlider(
-        label = "Noise Gamma: ${(state.params.gamma * 100).roundToInt() / 100.0}",
+        label = "Gamma: ${(state.params.gamma * 100).roundToInt() / 100.0}",
         value = state.params.gamma,
-        range = 0.2f..3.0f,
+        range = 0.35f..2.5f,
         onChange = { state.updateParams(state.params.copy(gamma = it)) },
     )
-    ParamSlider("Noise Multiplier", state.params.noiseMultiplier, 0.0f..3.0f) {
+    ParamSlider("Wave Strength", state.params.noiseMultiplier, 0.0f..3.0f) {
         state.updateParams(state.params.copy(noiseMultiplier = it))
     }
     LabeledSlider(
-        label = "Constant Noise Floor: ${((state.params.constantNoiseMultiplier * 100).roundToInt()) / 100.0}",
+        label = "Ambient Wave Floor: ${((state.params.constantNoiseMultiplier * 100).roundToInt()) / 100.0}",
         value = state.params.constantNoiseMultiplier,
         range = 0.0f..1.0f,
         onChange = { state.updateParams(state.params.copy(constantNoiseMultiplier = it)) },
     )
     LabeledSlider(
-        label = "Noise Offset: ${((state.params.offset * 100).roundToInt()) / 100.0}",
+        label = "Wave Offset: ${((state.params.offset * 100).roundToInt()) / 100.0}",
         value = state.params.offset,
         range = -2.0f..2.0f,
         onChange = { state.updateParams(state.params.copy(offset = it)) },
@@ -848,49 +638,11 @@ private fun VisualizerMotionAudioSection(
         range = 0.0f..8.0f,
         onChange = { state.updateParams(state.params.copy(maxVal = it)) },
     )
-    LabeledSlider(
-        label = "Affect Opacity: ${((state.params.affectOpacity * 100).roundToInt()) / 100.0}",
-        value = state.params.affectOpacity,
-        range = -1.5f..1.5f,
-        onChange = { state.updateParams(state.params.copy(affectOpacity = it)) },
-    )
-    LabeledSlider(
-        label = "Affect Size: ${((state.params.affectSize * 100).roundToInt()) / 100.0}",
-        value = state.params.affectSize,
-        range = -3.0f..3.0f,
-        onChange = { state.updateParams(state.params.copy(affectSize = it)) },
-    )
-    if (state.params.noiseLoop) {
-        LabeledSlider(
-            label = "Loop Frames: ${state.params.noiseLoopFrames}",
-            value = state.params.noiseLoopFrames.toFloat(),
-            range = 60f..600f,
-            onChange = { state.updateParams(state.params.copy(noiseLoopFrames = it.roundToInt())) },
-        )
-    }
-
-    val fdX = state.params.fractalDimensions.getOrElse(0) { 1f }
-    val fdY = state.params.fractalDimensions.getOrElse(1) { 1f }
-    val fdZ = state.params.fractalDimensions.getOrElse(2) { 1f }
-    val fdW = state.params.fractalDimensions.getOrElse(3) { 1f }
-    Text("Fractal Dimensions (X / Y / Z / W)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-    LabeledSlider("Dim X: ${((fdX * 100).roundToInt()) / 100.0}", fdX, 0.2f..4.0f) {
-        state.updateParams(state.params.copy(fractalDimensions = listOf(it, fdY, fdZ, fdW)))
-    }
-    LabeledSlider("Dim Y: ${((fdY * 100).roundToInt()) / 100.0}", fdY, 0.2f..4.0f) {
-        state.updateParams(state.params.copy(fractalDimensions = listOf(fdX, it, fdZ, fdW)))
-    }
-    LabeledSlider("Dim Z: ${((fdZ * 100).roundToInt()) / 100.0}", fdZ, 0.2f..4.0f) {
-        state.updateParams(state.params.copy(fractalDimensions = listOf(fdX, fdY, it, fdW)))
-    }
-    LabeledSlider("Dim W: ${((fdW * 100).roundToInt()) / 100.0}", fdW, 0.2f..4.0f) {
-        state.updateParams(state.params.copy(fractalDimensions = listOf(fdX, fdY, fdZ, it)))
-    }
 
     Text("Displacement (X / Y / Z)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-    val dX = state.params.displace.getOrElse(0) { 0.32f }
-    val dY = state.params.displace.getOrElse(1) { 0.28f }
-    val dZ = state.params.displace.getOrElse(2) { 0.34f }
+    val dX = state.params.displace.getOrElse(0) { 0.34f }
+    val dY = state.params.displace.getOrElse(1) { 0.30f }
+    val dZ = state.params.displace.getOrElse(2) { 0.36f }
     LabeledSlider("Displace X: ${((dX * 100).roundToInt()) / 100.0}", dX, -1.2f..1.2f) {
         state.updateParams(state.params.copy(displace = listOf(it, dY, dZ)))
     }
@@ -905,7 +657,7 @@ private fun VisualizerMotionAudioSection(
     val fX = state.params.flow.getOrElse(0) { 0.0f }
     val fY = state.params.flow.getOrElse(1) { 0.18f }
     val fZ = state.params.flow.getOrElse(2) { 0.0f }
-    val fW = state.params.flow.getOrElse(3) { 0.12f }
+    val fW = state.params.flow.getOrElse(3) { 0.20f }
     LabeledSlider("Flow X: ${((fX * 100).roundToInt()) / 100.0}", fX, -1.5f..1.5f) {
         state.updateParams(state.params.copy(flow = listOf(it, fY, fZ, fW)))
     }
@@ -927,7 +679,7 @@ private fun VisualizerAudioDspSection(state: AuralisSettingsState) {
     ParamSlider("Bass Radius Pulse", state.params.radiusAudioMultiplier, 0.0f..0.8f) {
         state.updateParams(state.params.copy(radiusAudioMultiplier = it))
     }
-    ParamSlider("Fractal Audio Mix", state.params.fractalAudioMixing, 0.0f..1.0f) {
+    ParamSlider("Spectrum Audio Mix", state.params.fractalAudioMixing, 0.0f..1.0f) {
         state.updateParams(state.params.copy(fractalAudioMixing = it))
     }
     LabeledSlider(
@@ -943,7 +695,7 @@ private fun VisualizerAudioDspSection(state: AuralisSettingsState) {
         onChange = { state.updateParams(state.params.copy(audioExponent = it)) },
     )
 
-    Text("WayVes Audio DSP Pipeline", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+    Text("Audio DSP Pipeline", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
     LabeledSlider(
         label = "Gravity Drop Step: ${((state.params.audioGravity * 10).roundToInt()) / 10.0}",
         value = state.params.audioGravity,
@@ -1007,42 +759,4 @@ private fun VisualizerAudioDspSection(state: AuralisSettingsState) {
             state.updateParams(state.params.copy(audioHybridWeight = it))
         }
     }
-
-    Text("9-Point Frequency Sampling (WayVes)", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
-    Text(
-        text = "Point 0 drives bass sphere pulse; Points 1–8 feed the sorted fractal audio response. Each point has its own step width (Δ).",
-        style = MaterialTheme.typography.labelSmall,
-        color = Color(0xFF94A3B8),
-    )
-    val pts = List(9) { i -> state.params.audioSamplePoints.getOrElse(i) { (i + 1) * 0.1f } }
-    val diffs = List(9) { i -> state.params.audioSampleDiffs.getOrElse(i) { 0.05f } }
-    pts.forEachIndexed { i, v ->
-        val role = if (i == 0) "Bass" else "F$i"
-        LabeledSlider(
-            label = "Point $i ($role): ${((v * 100).roundToInt()) / 100.0}",
-            value = v,
-            range = 0.0f..1.0f,
-            onChange = { next ->
-                val updated = pts.toMutableList().apply { set(i, next) }
-                state.updateParams(state.params.copy(audioSamplePoints = updated))
-            },
-        )
-        LabeledSlider(
-            label = "  Δ$i ($role Width): ${((diffs[i] * 100).roundToInt()) / 100.0}",
-            value = diffs[i],
-            range = 0.0f..0.25f,
-            onChange = { next ->
-                val updated = diffs.toMutableList().apply { set(i, next) }
-                state.updateParams(state.params.copy(audioSampleDiffs = updated))
-            },
-        )
-    }
-    LabeledSlider(
-        label = "Set All Δ Widths: ${((diffs[0] * 100).roundToInt()) / 100.0}",
-        value = diffs[0],
-        range = 0.0f..0.25f,
-        onChange = { next ->
-            state.updateParams(state.params.copy(audioSampleDiffs = List(9) { next }))
-        },
-    )
 }

@@ -28,7 +28,7 @@ impl ActiveMode {
 }
 
 /// Routes live rendering between independent `VisualizerPipeline` plugins:
-/// - `NcsPipeline` (`shaders/ncs.wgsl` + `shaders/ncs_lite.wgsl`) for styles `0..=4`
+/// - `NcsPipeline` (`shaders/ncs_lite.wgsl`) for styles `1`, `3`, `4` (legacy `0`/`2` map to `3`/`4`)
 /// - `PrismRingPipeline` (`shaders/prism_ring.wgsl`) for styles `5..=6`
 /// - `FluidPipeline` (`shaders/fluid.wgsl`, Navier-Stokes) for styles `7..=8`
 pub struct VisualizerRouter {

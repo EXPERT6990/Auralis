@@ -64,7 +64,7 @@ impl Default for PreviewApp {
         let use_live_audio = capture.is_some();
 
         eprintln!(
-            "Controls: [1/2/3] Preset | [Up/Down] Density | [Left/Right] Glow | [G] Grid | [R] Radial | [C] ColorTrack | [M] Live/Demo | [S] Save JSON | [Esc] Quit"
+            "Controls: [1] Fluid Edge [2] NCS Lite [3] Prism Ring [4] Fluid Sim | [Up/Down] Density | [Left/Right] Glow | [G] Grid | [R] Radial | [C] Palette | [M] Live/Demo | [S] Save JSON | [Esc] Quit"
         );
 
         Self {
@@ -130,14 +130,19 @@ impl ApplicationHandler for PreviewApp {
                             self.toast("Preset: Fluid Edge");
                         }
                         KeyCode::Digit2 => {
-                            self.preset = PresetId::ClassicBlue;
+                            self.preset = PresetId::LowEndNcs;
                             self.params = self.preset.to_params();
-                            self.toast("Preset: Classic Blue");
+                            self.toast("Preset: NCS Lite");
                         }
                         KeyCode::Digit3 => {
-                            self.preset = PresetId::UltraSphere;
+                            self.preset = PresetId::PrismRing;
                             self.params = self.preset.to_params();
-                            self.toast("Preset: Ultra Sphere");
+                            self.toast("Preset: Prism Ring");
+                        }
+                        KeyCode::Digit4 => {
+                            self.preset = PresetId::FluidSim;
+                            self.params = self.preset.to_params();
+                            self.toast("Preset: Fluid Sim");
                         }
                         KeyCode::ArrowUp => {
                             self.params.particle_density =
@@ -156,11 +161,11 @@ impl ApplicationHandler for PreviewApp {
                                 (self.params.glow_intensity - 0.1).max(0.0);
                         }
                         KeyCode::KeyG => {
-                            self.params.grid_type = (self.params.grid_type + 1) % 3;
-                            let label = match self.params.grid_type {
-                                1 => "Grid: Spherical",
-                                2 => "Grid: Polar Rings",
-                                _ => "Grid: Rect Sheet",
+                            self.params.grid_type = (self.params.grid_type + 1) % 2;
+                            let label = if self.params.grid_type == 1 {
+                                "Grid: Polar"
+                            } else {
+                                "Grid: Mesh"
                             };
                             self.toast(label);
                         }
@@ -176,9 +181,9 @@ impl ApplicationHandler for PreviewApp {
                         KeyCode::KeyC => {
                             self.params.color_tracking = !self.params.color_tracking;
                             let label = if self.params.color_tracking {
-                                "ColorTrack: ON"
+                                "Palette Alt: ON"
                             } else {
-                                "ColorTrack: OFF"
+                                "Palette Alt: OFF"
                             };
                             self.toast(label);
                         }

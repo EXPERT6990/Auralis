@@ -922,11 +922,11 @@ private fun AboutSettingsTab(state: AuralisSettingsState) {
         color = Color(0xFF94A3B8),
     )
     Spacer(Modifier.height(4.dp))
-    Text("Licenses & Credits", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
+    Text("About Auralis", style = MaterialTheme.typography.titleSmall, color = Color(0xFFE2E8F0))
     Text(
-        text = "GPL-3.0 (LICENSE & THIRD_PARTY_NOTICES.md)\n" +
-            "• WayVes & NCS_Spectrum_GLava (GPL-3.0 shader math & presets)\n" +
-            "• webgl-noise by Stefan Gustavson (MIT periodic 4D Perlin noise)",
+        text = "Auralis 0.2.0 — Clean Release Edition\n" +
+            "Single-pass NCS Lite, Fluid Edge, Prism Ring & Navier-Stokes Fluid visualizers paired with word-by-word synced lyrics.\n" +
+            "Built with Rust, wgpu, rustfft, Kotlin Multiplatform & Compose Multiplatform.",
         style = MaterialTheme.typography.labelSmall,
         color = Color(0xFF94A3B8),
     )
