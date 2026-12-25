@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.auralis.core.color.AmbientColors
@@ -802,6 +803,46 @@ fun AuralisApp(
                     ) { revealHud() },
             )
 
+            // 4a. Auto-Hiding Top Song Title Header (appears only with Settings & Controls HUD)
+            AnimatedVisibility(
+                visible = hudVisible && !settingsState.settingsOpen && trackState != null && trackState.title.isNotBlank(),
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 78.dp, vertical = 22.dp),
+            ) {
+                val track = trackState
+                if (track != null) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = listOfNotNull(
+                                track.artist.takeIf { it.isNotBlank() },
+                                if (track.isPlaying) formatTime(livePosMs) else "Paused",
+                            ).joinToString(" • "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFB8C7E0),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
             // 4. Dynamically Appearing Top-Right Settings Icon
             AnimatedVisibility(
                 visible = hudVisible && !settingsState.settingsOpen,
@@ -917,29 +958,7 @@ private fun LyricsOverlayStage(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (trackState != null && trackState.title.isNotBlank()) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = trackState.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    text = listOfNotNull(
-                        trackState.artist.takeIf { it.isNotBlank() },
-                        if (trackState.isPlaying) formatTime(livePosMs) else "Paused",
-                    ).joinToString(" • "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFB8C7E0),
-                    textAlign = TextAlign.Center,
-                )
-            }
-        } else {
+        if (trackState == null || trackState.title.isBlank()) {
             Spacer(Modifier.height(12.dp))
             Text(
                 text = lyricsStatus,
